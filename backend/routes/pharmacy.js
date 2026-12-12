@@ -9,7 +9,7 @@ const { mongooseErrorResponse } = require('../utils/mongooseError');
 const { DEFAULT_PAGE_SIZE } = require('../config/pagination');
 const { isValidId, escapeRegex, createNumbered, createInvoice } = require('../utils/clinical');
 const { todayStr, userName } = require('../utils/visits');
-const { createSale, SaleError, OPEN_STATUSES, OPEN_CASE_STATUSES } = require('../utils/pharmacySale');
+const { createSale, returnSaleLine, SaleError, OPEN_STATUSES, OPEN_CASE_STATUSES } = require('../utils/pharmacySale');
 
 const router = express.Router();
 router.use(auth);
@@ -110,6 +110,7 @@ router.get('/prescriptions', async (req, res) => {
       at: i.at,
       saleNo: i.sale?.saleNo || '',
       billing: i.sale?.billing || '',
+      returned: Boolean(i.returnedAt),
       invoiceNo: i.sale?.invoice?.invoiceNo || '',
       invoiceStatus: i.sale?.invoice?.status || ''
     }))
@@ -138,12 +139,23 @@ router.get('/sales/:id', async (req, res) => {
 // - patientId -> a separate Unpaid invoice is raised
 // - neither   -> cash walk-in sale (no invoice)
 // prescription: { visitId, ids } marks those visit prescriptions as dispensed by this sale, and the visit decides
-// the billing: OPD is paid at the counter, an admitted IPD patient or an open emergency case has it added to that bill.
+// the billing: OPD gets an unpaid invoice collected in Billing, an admitted IPD patient or an open emergency case has it added to that bill.
 // prescription.type 'ER' means visitId is an emergency case.
 router.post('/sales', requireRole(...DISPENSERS), async (req, res, next) => {
   try {
     const { sale, warning } = await createSale(req.body, req.user);
     res.status(201).json({ ...saleView(await populateSale(PharmacySale.findById(sale._id))), ...(warning ? { warning } : {}) });
+  } catch (err) {
+    if (err instanceof SaleError) return res.status(err.status).json({ message: err.message, code: err.code });
+    sendError(err, res, next);
+  }
+});
+
+// POST /api/pharmacy/sales/:id/return { medicineId } - takes one medicine back into stock and off its bill
+router.post('/sales/:id/return', requireRole('admin', 'receptionist', 'doctor'), async (req, res, next) => {
+  try {
+    const { name, quantity } = await returnSaleLine(req.params.id, req.body.medicineId, req.user);
+    res.json({ message: `${name} x ${quantity} returned to stock` });
   } catch (err) {
     if (err instanceof SaleError) return res.status(err.status).json({ message: err.message });
     sendError(err, res, next);

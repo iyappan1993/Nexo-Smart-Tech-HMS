@@ -11,6 +11,7 @@ export function ConfirmProvider({ children }) {
   const [dialog, setDialog] = useState(null);
   const resolver = useRef(null);
   const confirmBtn = useRef(null);
+  const cancelBtn = useRef(null);
 
   const confirm = useCallback((options = {}) => {
     return new Promise((resolve) => {
@@ -34,7 +35,8 @@ export function ConfirmProvider({ children }) {
 
   useEffect(() => {
     if (!dialog) return undefined;
-    confirmBtn.current?.focus();
+    // focusCancel: for safety warnings, so a stray Enter backs out instead of going ahead.
+    (dialog.focusCancel ? cancelBtn : confirmBtn).current?.focus();
     const onKey = (e) => {
       if (e.key === 'Escape') close(false);
     };
@@ -58,7 +60,7 @@ export function ConfirmProvider({ children }) {
             <h3 id="confirm-title" className="confirm-title">{dialog.title}</h3>
             {dialog.message && <p className="confirm-message">{dialog.message}</p>}
             <div className="confirm-actions">
-              <button type="button" className="btn btn-outline" onClick={() => close(false)}>{dialog.cancelText}</button>
+              <button type="button" ref={cancelBtn} className="btn btn-outline" onClick={() => close(false)}>{dialog.cancelText}</button>
               <button
                 type="button"
                 ref={confirmBtn}

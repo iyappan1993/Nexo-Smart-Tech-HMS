@@ -277,7 +277,7 @@ export default function NurseAttendance() {
                     <div className="nsum-list" style={{ maxHeight: 'none', border: 0, borderRadius: 0 }}>
                       {summary.records.length === 0 && <div className="nsum-empty">No records for this month</div>}
                       {summary.records.map((r) => (
-                        <div key={r._id} className="nsum-row">
+                        <div key={r.id} className="nsum-row">
                           <span>{formatDate(r.date)}</span>
                           <span className={statusClass(r.status)}>{r.status}</span>
                         </div>

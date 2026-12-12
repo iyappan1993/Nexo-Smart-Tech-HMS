@@ -9,6 +9,8 @@ import DetailPanel from '../components/DetailPanel';
 import PatientNotes from '../components/PatientNotes';
 import PatientHealthVault from '../components/PatientHealthVault';
 import PatientVitals from '../components/PatientVitals';
+import AllergyBanner from '../components/AllergyBanner';
+import RecordLabResults from '../components/RecordLabResults';
 import { formatDate } from '../utils/date';
 import Breadcrumb from '../components/Breadcrumb';
 import { calcBmi } from '../utils/bmi';
@@ -140,10 +142,13 @@ export default function PatientDetail() {
       <BackButton />
       <h2 className="detail-page-title">Patient Summary</h2>
 
+      <AllergyBanner patientId={id} />
+
       <div className="detail-tabs">
         <button type="button" className={'detail-tab' + (tab === 'summary' ? ' active' : '')} onClick={() => setTab('summary')}>Summary</button>
         <button type="button" className={'detail-tab' + (tab === 'notes' ? ' active' : '')} onClick={() => setTab('notes')}>Clinical Notes</button>
         <button type="button" className={'detail-tab' + (tab === 'vitals' ? ' active' : '')} onClick={() => setTab('vitals')}>Vitals</button>
+        <button type="button" className={'detail-tab' + (tab === 'labs' ? ' active' : '')} onClick={() => setTab('labs')}>Lab Results</button>
         <button type="button" className={'detail-tab' + (tab === 'vault' ? ' active' : '')} onClick={() => setTab('vault')}>Health Vault</button>
       </div>
 
@@ -152,6 +157,8 @@ export default function PatientDetail() {
       {tab === 'vitals' && <PatientVitals patientId={id} />}
 
       {tab === 'vault' && <PatientHealthVault patientId={id} />}
+
+      {tab === 'labs' && <div className="hms-form" style={{ marginTop: 16 }}><RecordLabResults patientId={id} /></div>}
 
       {tab === 'summary' && (<>
 

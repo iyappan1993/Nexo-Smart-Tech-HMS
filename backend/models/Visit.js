@@ -19,10 +19,14 @@ const progressSchema = new mongoose.Schema({
   at: { type: Date, default: Date.now }
 });
 
+const labResultSchema = require('./schemas/labResult');
+
 const chargeSchema = new mongoose.Schema({
   description: { type: String, required: true, trim: true, maxlength: 120 },
   amount: { type: Number, required: true, min: [0, 'Amount cannot be negative'] },
   labTest: { type: mongoose.Schema.Types.ObjectId, ref: 'LabTest' }, // set when the charge is an ordered lab test
+  result: { type: labResultSchema, default: undefined },
+  sale: { type: mongoose.Schema.Types.ObjectId, ref: 'PharmacySale' }, // set when the charge is for dispensed medicines
   byName: { type: String, default: '' },
   invoice: { type: mongoose.Schema.Types.ObjectId, ref: 'Invoice' }, // set when billed on its own, ahead of the visit bill
   at: { type: Date, default: Date.now }

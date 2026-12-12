@@ -3,10 +3,12 @@ const Bed = require('../models/Bed');
 const BedAdmission = require('../models/BedAdmission');
 const Patient = require('../models/Patient');
 const Doctor = require('../models/Doctor');
+const Visit = require('../models/Visit');
+const Invoice = require('../models/Invoice');
 const { auth, requireRole } = require('../middleware/auth');
 const { mongooseErrorResponse } = require('../utils/mongooseError');
 const { DEFAULT_PAGE_SIZE } = require('../config/pagination');
-const { createIpdVisit, relinkAdmission, finalizeIpdVisit } = require('../utils/visits');
+const { createIpdVisit, relinkAdmission, finalizeIpdVisit, bedChargesFor } = require('../utils/visits');
 
 const router = express.Router();
 router.use(auth);
@@ -186,6 +188,32 @@ router.post('/:id/admit', requireRole(...MANAGE), async (req, res, next) => {
   }
 });
 
+// GET /api/beds/:id/discharge-check - what the final bill will contain, what the patient still owes and which
+// lab results are still missing, so staff can see all of it before discharging.
+router.get('/:id/discharge-check', requireRole(...MANAGE), async (req, res, next) => {
+  try {
+    const bed = isValidId(req.params.id) ? await Bed.findById(req.params.id) : null;
+    const visit = bed?.currentAdmission ? await Visit.findOne({ admission: bed.currentAdmission, type: 'IPD' }) : null;
+    if (!visit) return res.status(404).json({ message: 'No admitted patient with an IPD visit on this bed' });
+
+    const lines = [...(await bedChargesFor(visit)), ...visit.charges.filter((c) => c.byName !== 'System' && !c.invoice)]
+      .map((c) => ({ description: c.description, amount: c.amount }));
+    const unpaid = await Invoice.find({ patientId: visit.patient, status: { $nin: ['Paid', 'Cancelled'] } }).sort({ createdAt: 1 });
+    const sum = (list, key) => Math.round(list.reduce((total, x) => total + x[key], 0) * 100) / 100;
+
+    res.json({
+      visitNo: visit.visitNo,
+      lines,
+      finalTotal: sum(lines, 'amount'),
+      dues: unpaid.map((i) => ({ invoiceNo: i.invoiceNo, what: i.items.map((x) => x.description).join(', '), total: i.total })),
+      duesTotal: sum(unpaid, 'total'),
+      pendingResults: visit.charges.filter((c) => c.labTest && !c.result).map((c) => c.description.replace(/^Lab Test - /, ''))
+    });
+  } catch (err) {
+    sendError(err, res, next);
+  }
+});
+
 router.post('/:id/discharge', requireRole(...MANAGE), async (req, res, next) => {
   try {
     const bed = await Bed.findById(req.params.id);
@@ -193,6 +221,8 @@ router.post('/:id/discharge', requireRole(...MANAGE), async (req, res, next) => 
     if (bed.status !== 'Occupied' || !bed.currentAdmission) return res.status(400).json({ message: 'This bed has no admitted patient' });
 
     const admission = await BedAdmission.findById(bed.currentAdmission);
+    // The discharge summary needs it, so no screen may discharge without one.
+    if (admission && !String(req.body.condition || '').trim()) return res.status(400).json({ message: 'Select the condition at discharge' });
     if (admission) {
       admission.status = 'Discharged';
       admission.endedAt = new Date();

@@ -1,5 +1,6 @@
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 const PDFDocument = require('pdfkit');
 
 const INVOICE_DIR = path.join(__dirname, '..', 'public', 'invoices');
@@ -66,8 +67,13 @@ function numberToIndianWords(value) {
 
 const amountInWords = (value) => `Rupees ${numberToIndianWords(value)} Only`;
 
+// The file is served without a login (WhatsApp has to fetch it), so its name must not be guessable.
+const fileToken = (invoice) => crypto.createHmac('sha256', process.env.JWT_SECRET).update(String(invoice._id)).digest('hex').slice(0, 24);
+
 async function generateInvoicePdf(invoice, patient) {
-  const fileName = `${invoice.invoiceNo}.pdf`;
+  const fileName = `${invoice.invoiceNo}-${fileToken(invoice)}.pdf`;
+  const paid = invoice.status === 'Paid';
+  const cancelled = invoice.status === 'Cancelled';
   const filePath = path.join(INVOICE_DIR, fileName);
 
   return new Promise((resolve, reject) => {
@@ -112,11 +118,11 @@ async function generateInvoicePdf(invoice, patient) {
           x: detailsCol1,
           heading: 'PATIENT DETAILS',
           rows: [
-            ['Patient Name', patient.name],
-            ['Patient ID', patient.patientId],
-            ['Age', patient.age != null ? `${patient.age} Years` : 'N/A'],
-            ['Gender', patient.gender || 'N/A'],
-            ['Contact No', patient.primaryPhone],
+            ['Patient Name', patient?.name || 'N/A'],
+            ['Patient ID', patient?.patientId || 'N/A'],
+            ['Age', patient?.age != null ? `${patient.age} Years` : 'N/A'],
+            ['Gender', patient?.gender || 'N/A'],
+            ['Contact No', patient?.primaryPhone || 'N/A'],
           ],
         },
         {
@@ -125,7 +131,8 @@ async function generateInvoicePdf(invoice, patient) {
           rows: [
             ['Invoice No', invoice.invoiceNo],
             ['Invoice Date', new Date(invoice.createdAt).toLocaleDateString('en-GB')],
-            ['Due Date', new Date(new Date(invoice.createdAt).getTime() + 7 * 24 * 60 * 60 * 1000).toLocaleDateString('en-GB')],
+            ...(paid || cancelled ? [] : [['Due Date', new Date(new Date(invoice.createdAt).getTime() + 7 * 24 * 60 * 60 * 1000).toLocaleDateString('en-GB')]]),
+            ...(paid && invoice.paidAt ? [['Paid On', new Date(invoice.paidAt).toLocaleDateString('en-GB')]] : []),
             ['Status', invoice.status.toUpperCase()],
             ...(invoice.paymentMode ? [['Payment Type', invoice.paymentMode]] : []),
           ],
@@ -181,7 +188,7 @@ async function generateInvoicePdf(invoice, patient) {
       const items = invoice.items && invoice.items.length ? invoice.items : [{ description: 'Service', amount: 0 }];
       items.forEach((item, index) => {
         const desc = (item.description || 'Service').replace(/Dr\. Dr\.\s*/g, 'Dr. ');
-        const qty = item.qty || 1;
+        const qty = item.quantity || 1;
         const rate = item.amount / qty;
         const textHeight = doc.font('Helvetica').fontSize(9.5).heightOfString(desc, { width: DESC_WIDTH });
         const thisRowHeight = Math.max(rowHeight, textHeight + 10);
@@ -217,7 +224,7 @@ async function generateInvoicePdf(invoice, patient) {
       const totalBoxHeight = 30;
       doc.rect(CONTENT_LEFT, y, CONTENT_WIDTH, totalBoxHeight).fill(ACCENT);
       doc.fillColor('white').font('Helvetica-Bold').fontSize(11)
-        .text('TOTAL AMOUNT DUE', DESC_LEFT + 8, y + 9, { width: DESC_WIDTH - 8, align: 'right' })
+        .text(paid ? 'AMOUNT PAID' : cancelled ? 'CANCELLED - NOTHING DUE' : 'TOTAL AMOUNT DUE', DESC_LEFT + 8, y + 9, { width: DESC_WIDTH - 8, align: 'right' })
         .text(money(invoice.total), AMOUNT_LEFT, y + 9, { width: AMOUNT_COL_WIDTH - 8, align: 'right' });
       y += totalBoxHeight;
 
@@ -276,7 +283,9 @@ async function generateInvoicePdf(invoice, patient) {
         {
           x: col3,
           heading: 'IMPORTANT NOTICE',
-          lines: ['This invoice is issued by Nexo Smart Tech and is valid as proof of payment for consultation and laboratory services rendered.'],
+          lines: [paid
+            ? 'This invoice is issued by Nexo Smart Tech and is valid as proof of payment for the items listed.'
+            : cancelled ? 'This invoice has been cancelled and is not payable.' : 'Payment is pending. This invoice is not a receipt.'],
         },
       ];
 

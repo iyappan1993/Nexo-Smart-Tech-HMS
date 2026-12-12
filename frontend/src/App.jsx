@@ -20,6 +20,7 @@ import ICU from './pages/ICU';
 import Dialysis from './pages/Dialysis';
 import Medicine from './pages/Medicine';
 import LabTests from './pages/LabTests';
+import LabResults from './pages/LabResults';
 import Reports from './pages/Reports';
 import DischargeSummary from './pages/DischargeSummary';
 import Pharmacy from './pages/Pharmacy';
@@ -175,6 +176,7 @@ export default function App() {
         ['/dialysis', Dialysis],
         ['/medicine', Medicine],
         ['/lab-tests', LabTests],
+        ['/lab-results', LabResults],
         ['/pharmacy', Pharmacy],
         ['/discharge-summary', DischargeSummary]
       ].map(([path, Page]) => (

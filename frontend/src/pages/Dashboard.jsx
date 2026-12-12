@@ -40,6 +40,13 @@ const CalendarPlusIcon = () => (
   <svg {...svgProps}><rect x="4" y="5" width="16" height="16" rx="2" /><path d="M8 3v4M16 3v4M4 10h16M12 13v5M9.500 15.500h5" /></svg>
 );
 
+const DEPARTMENT_TONES = [
+  { color: '#0f766e', bg: '#e1f2ef' },
+  { color: '#1e3a6e', bg: '#e8ecf6' },
+  { color: '#c2780f', bg: '#fdf0de' },
+  { color: '#4b5563', bg: '#eceff3' }
+];
+
 function formatToday() {
   const d = new Date();
   const weekday = d.toLocaleDateString('en-GB', { weekday: 'long' });
@@ -201,7 +208,24 @@ export default function Dashboard() {
           <h3>Doctors by department</h3>
           <span>{stats.totalDoctors ?? 0} doctors</span>
         </div>
-        <LegendList rows={departments.map((d) => ({ label: d.department, value: d.count, color: '#1e3a6e' }))} />
+        {departments.length === 0 ? (
+          <p className="dx-empty">No doctors added yet.</p>
+        ) : (
+          <ul className="dx-depts">
+            {departments.map((d, i) => {
+              const tone = DEPARTMENT_TONES[i % DEPARTMENT_TONES.length];
+              return (
+                <li className="dx-dept" key={d.department}>
+                  <span className="dx-total-icon" style={{ background: tone.bg, color: tone.color }}><StethoscopeIcon /></span>
+                  <div>
+                    <div className="dx-dept-name">{d.department}</div>
+                    <div className="dx-dept-count">{d.count} {d.count === 1 ? 'doctor' : 'doctors'}</div>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
       </section>
 
       <div className="dx-panels">

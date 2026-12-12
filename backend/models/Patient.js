@@ -56,6 +56,7 @@ const patientSchema = new mongoose.Schema({
     required: true,
     match: [BP_REGEX, 'Blood pressure must be in the format systolic/diastolic (e.g. 120/80)']
   },
+  allergies: { type: [String], default: [] }, // medicines, foods or materials the patient reacts to
   height: {
     type: Number,
     min: [30, 'Height must be between 30 and 300 cm'],

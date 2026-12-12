@@ -5,6 +5,7 @@ const Doctor = require('../models/Doctor');
 const LabTest = require('../models/LabTest');
 const Invoice = require('../models/Invoice');
 const { buildPrescriptions, saveAndBill, SaleError } = require('../utils/prescriptions');
+const { isMedicineCharge } = require('../utils/pharmacySale');
 const { auth, requireRole } = require('../middleware/auth');
 const { mongooseErrorResponse } = require('../utils/mongooseError');
 const { DEFAULT_PAGE_SIZE } = require('../config/pagination');
@@ -267,10 +268,10 @@ router.post('/:id/prescriptions', requireRole(...CLINICAL), async (req, res, nex
     if (!c) return;
     const { items, error } = await buildPrescriptions(req.body, userName(req.user));
     if (error) return res.status(400).json({ message: error });
-    const { sale, warning } = await saveAndBill(c, items, req.user, true);
+    const { sale, warning } = await saveAndBill(c, items, req.user, true, req.body.confirmAllergy);
     res.status(201).json({ message: `${items.length > 1 ? `${items.length} medicines` : 'Medicine'} saved and billed in Pharmacy (${sale.saleNo})`, saleNo: sale.saleNo, ...(warning ? { warning } : {}) });
   } catch (err) {
-    if (err instanceof SaleError) return res.status(err.status).json({ message: err.message });
+    if (err instanceof SaleError) return res.status(err.status).json({ message: err.message, code: err.code });
     sendError(err, res, next);
   }
 });
@@ -296,6 +297,8 @@ router.delete('/:id/charges/:chargeId', requireRole(...BILLERS), async (req, res
     if (!c) return;
     const charge = c.charges.id(req.params.chargeId);
     if (!charge) return res.status(404).json({ message: 'Charge not found' });
+    if (isMedicineCharge(charge)) return res.status(400).json({ message: 'Medicine charges cannot be removed. Use Return on the medicine instead' });
+    if (charge.result) return res.status(400).json({ message: 'This test has a result recorded, so it cannot be removed' });
     const invoice = charge.invoice ? await Invoice.findById(charge.invoice) : null;
     if (invoice?.status === 'Paid') return res.status(400).json({ message: `${invoice.invoiceNo} is already paid, so this charge cannot be removed` });
     charge.deleteOne();

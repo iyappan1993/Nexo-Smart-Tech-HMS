@@ -97,8 +97,10 @@ router.get('/', async (req, res, next) => {
     const medicines = new Map();
     pharmacy.forEach((s) => s.items.forEach((item) => {
       const m = medicines.get(item.name) || { name: item.name, count: 0, amount: 0 };
-      m.count += item.quantity;
-      m.amount += item.amount;
+      const returned = item.returned || 0;
+      if (item.quantity === returned) return;
+      m.count += item.quantity - returned;
+      m.amount += item.amount - item.price * returned;
       medicines.set(item.name, m);
     }));
 

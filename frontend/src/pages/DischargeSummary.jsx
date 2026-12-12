@@ -18,7 +18,8 @@ import { formatDate, formatDateTime } from '../utils/date';
 const TYPE_TABS = [
   { label: 'All Patients', type: '' },
   { label: 'In-patients (IPD)', type: 'IPD' },
-  { label: 'Out-patients (OPD)', type: 'OPD' }
+  { label: 'Out-patients (OPD)', type: 'OPD' },
+  { label: 'Emergency (ER)', type: 'ER' }
 ];
 const STATUS_TABS = [
   { label: 'Any status', status: '' },
@@ -27,11 +28,18 @@ const STATUS_TABS = [
 ];
 
 const CONDITIONS = ['Recovered', 'Improved', 'Stable', 'Referred', 'LAMA', 'Absconded', 'Deceased'];
-const typeLabel = (type) =>(type === 'IPD' ? 'In-patient' : 'Out-patient');
+const TYPE_LABELS = { IPD: 'In-patient', OPD: 'Out-patient', ER: 'Emergency' };
+const TYPE_BADGES = { IPD: 'badge badge-blue', OPD: 'badge badge-gray', ER: 'badge badge-red' };
+const typeLabel = (type) => TYPE_LABELS[type] || type;
 const documentTitle = (d) => {
   if (d.type === 'OPD') return 'Out-patient Visit Summary';
+  if (d.type === 'ER') {
+    if (!d.closed) return 'Interim Emergency Summary (case still open)';
+    return d.status === 'Referred' ? 'Referral Summary' : 'Emergency Discharge Summary';
+  }
   return d.status === 'Discharged' ? 'Discharge Summary' : 'Interim Summary (patient still admitted)';
 };
+const schedule = (m) => [m.dose, m.frequency, m.days && `${m.days} days`].filter(Boolean).join(' · ') || '-';
 
 const vitalsText = (v = {}) =>
   [
@@ -56,7 +64,7 @@ function Block({ title, children }) {
 // The summary itself. Rendered inside the dialog and again, hidden, as the printable copy.
 function SummaryDocument({ d }) {
   const isIpd = d.type === 'IPD';
-  const total = d.charges.reduce((sum, c) => sum + c.amount, 0);
+  const isEr = d.type === 'ER';
   const vitals = vitalsText(d.vitals);
   const field = (label, value) => <div><span>{label}</span>{value || '-'}</div>;
 
@@ -77,23 +85,39 @@ function SummaryDocument({ d }) {
         {field('Visit No', `${d.visitNo} (${typeLabel(d.type)})`)}
         {field('Doctor', d.doctorName && `Dr. ${d.doctorName}${d.doctorQualification ? `, ${d.doctorQualification}` : ''}`)}
         {field('Department', d.department)}
-        {field(isIpd ? 'Admitted On' : 'Visited On', formatDateTime(d.inAt))}
-        {field(isIpd ? 'Discharged On' : 'Closed On', d.outAt ? formatDateTime(d.outAt) : '')}
-        {field(isIpd ? 'Condition at Discharge' : 'Status', isIpd ? d.condition : statusLabel(d.status))}
+        {field(isIpd ? 'Admitted On' : isEr ? 'Arrived On' : 'Visited On', formatDateTime(d.inAt))}
+        {field(isIpd ? 'Discharged On' : isEr ? 'Left Emergency On' : 'Closed On', d.outAt ? formatDateTime(d.outAt) : '')}
+        {field(isIpd ? 'Condition at Discharge' : isEr ? 'Outcome' : 'Status', isIpd ? d.condition : statusLabel(d.status))}
+        {isEr && field('Arrival', d.arrivalMode)}
       </div>
+
+      <Block title="Allergies"><p>{d.allergies.length > 0 ? <strong>{d.allergies.join(', ')}</strong> : 'None recorded'}</p></Block>
 
       <Block title="Presenting Complaint"><p>{d.complaint || '-'}</p></Block>
       <Block title="Diagnosis"><p>{d.diagnosis || '-'}</p></Block>
       {vitals && <Block title={isIpd ? 'Vitals (latest recorded on the visit)' : 'Vitals'}><p>{vitals}</p></Block>}
       {isIpd && <Block title="Course in Hospital / Discharge Summary"><p>{d.summary || '-'}</p></Block>}
+      {isEr && <Block title="Treatment Given"><p>{d.summary || '-'}</p></Block>}
       <Block title="Advice / Treatment Plan"><p>{d.advice || '-'}</p></Block>
+      {isEr && d.disposition && <Block title="Disposition"><p>{d.disposition}</p></Block>}
+
+      {d.investigations.length > 0 && (
+        <Block title="Investigations">
+          <table>
+            <thead><tr><th>Test</th><th>Result</th><th>Ordered</th></tr></thead>
+            <tbody>
+              {d.investigations.map((t, i) => <tr key={i}><td>{t.name}</td><td className="ds-pre">{t.result || 'Result pending'}</td><td>{formatDate(t.orderedAt)}</td></tr>)}
+            </tbody>
+          </table>
+        </Block>
+      )}
 
       {d.medicines.length > 0 && (
-        <Block title="Medicines Dispensed">
+        <Block title="Medicines">
           <table>
-            <thead><tr><th>Medicine</th><th>Qty</th><th>Date</th></tr></thead>
+            <thead><tr><th>Medicine</th><th>How to take</th><th>Instructions</th><th>Qty</th><th>Date</th></tr></thead>
             <tbody>
-              {d.medicines.map((m, i) => <tr key={i}><td>{m.name}</td><td>{m.quantity}</td><td>{formatDate(m.at)}</td></tr>)}
+              {d.medicines.map((m, i) => <tr key={i}><td>{m.name}</td><td>{schedule(m)}</td><td>{m.instructions || '-'}</td><td>{m.quantity}</td><td>{formatDate(m.at)}</td></tr>)}
             </tbody>
           </table>
         </Block>
@@ -113,12 +137,12 @@ function SummaryDocument({ d }) {
       )}
 
       {d.progress.length > 0 && (
-        <Block title="Progress Notes">
+        <Block title={isEr ? 'Treatment Notes' : 'Progress Notes'}>
           <table>
             <thead><tr><th>Date</th><th>By</th><th>Note</th></tr></thead>
             <tbody>
               {d.progress.map((p) => (
-                <tr key={p.id}><td>{formatDateTime(p.at)}</td><td>{p.byName} ({p.kind})</td><td>{p.text}</td></tr>
+                <tr key={p.id}><td>{formatDateTime(p.at)}</td><td>{p.byName} ({p.kind})</td><td>{p.text}{p.vitals && <div>{vitalsText(p.vitals)}</div>}</td></tr>
               ))}
             </tbody>
           </table>
@@ -129,12 +153,26 @@ function SummaryDocument({ d }) {
         <p>{[d.followUpDate && `Review on ${formatDate(d.followUpDate)}`, d.followUpNotes].filter(Boolean).join(' — ') || '-'}</p>
       </Block>
 
-      {d.charges.length > 0 && (
-        <Block title={`Charges${d.invoiceNo ? ` — ${d.invoiceNo} (${d.invoiceStatus})` : ' (not yet billed)'}`}>
+      {d.bills.length > 0 && (
+        <Block title="Bills">
+          <table>
+            <thead><tr><th>Invoice</th><th>For</th><th>Status</th><th className="ds-num">Amount</th></tr></thead>
+            <tbody>
+              {d.bills.map((b) => <tr key={b.invoiceNo}><td>{b.invoiceNo}</td><td>{b.what}</td><td>{b.status}</td><td className="ds-num">₹{b.amount}</td></tr>)}
+              <tr><td colSpan="3"><strong>Total billed</strong></td><td className="ds-num"><strong>₹{d.totals.billed}</strong></td></tr>
+              <tr><td colSpan="3">Paid</td><td className="ds-num">₹{d.totals.paid}</td></tr>
+              <tr><td colSpan="3"><strong>Balance due</strong></td><td className="ds-num"><strong>₹{d.totals.due}</strong></td></tr>
+            </tbody>
+          </table>
+        </Block>
+      )}
+
+      {d.unbilled.length > 0 && (
+        <Block title="Not yet billed">
           <table>
             <tbody>
-              {d.charges.map((c) => <tr key={c.id}><td>{c.description}</td><td className="ds-num">₹{c.amount}</td></tr>)}
-              <tr><td><strong>Total</strong></td><td className="ds-num"><strong>₹{total}</strong></td></tr>
+              {d.unbilled.map((c, i) => <tr key={i}><td>{c.description}</td><td className="ds-num">₹{c.amount}</td></tr>)}
+              <tr><td><strong>Total</strong></td><td className="ds-num"><strong>₹{d.totals.unbilled}</strong></td></tr>
             </tbody>
           </table>
         </Block>
@@ -153,6 +191,7 @@ function SummaryDocument({ d }) {
 function EditModal({ d, onClose, onSaved }) {
   const toast = useToast();
   const isIpd = d.type === 'IPD';
+  const isEr = d.type === 'ER';
   const [form, setForm] = useState({
     complaint: d.complaint,
     diagnosis: d.diagnosis,
@@ -207,6 +246,12 @@ function EditModal({ d, onClose, onSaved }) {
             <label>Diagnosis</label>
             <input maxLength={500} value={form.diagnosis} onChange={set('diagnosis')} />
           </div>
+          {isEr && (
+            <div className="span-2">
+              <label>Treatment Given</label>
+              <textarea rows={4} maxLength={1000} value={form.summary} onChange={set('summary')} />
+            </div>
+          )}
           {isIpd && (
             <>
               <div className="span-2">
@@ -256,8 +301,8 @@ function SummaryModal({ visitId, onClose, onChanged }) {
 
   if (!d) return null;
 
-  // Open visits are edited from OPD / IPD; this screen corrects closed records.
-  const canEdit = ['admin', 'doctor'].includes(user?.role) && ['Discharged', 'Completed'].includes(d.status);
+  // Open records are edited from OPD / IPD / Emergency; this screen corrects closed ones.
+  const canEdit = ['admin', 'doctor'].includes(user?.role) && d.closed;
 
   if (editing) {
     return (
@@ -344,7 +389,8 @@ export default function DischargeSummary() {
     { label: 'Total Discharged', value: counts.discharged ?? 0, color: '#16a34a', icon: '\u{2705}' },
     { label: 'Discharged Today', value: counts.dischargedToday ?? 0, color: '#0ea5e9', icon: '\u{1F4C4}' },
     { label: 'Out-patient Visits', value: counts.outPatients ?? 0, color: '#7c3aed', icon: '\u{1FA7A}' },
-    { label: 'Out-patients Today', value: counts.outPatientsToday ?? 0, color: '#ca8a04', icon: '\u{1F4C5}' }
+    { label: 'Out-patients Today', value: counts.outPatientsToday ?? 0, color: '#ca8a04', icon: '\u{1F4C5}' },
+    { label: 'Emergency Cases', value: counts.emergency ?? 0, color: '#ea580c', icon: '\u{1F691}' }
   ];
 
   return (
@@ -353,7 +399,7 @@ export default function DischargeSummary() {
       <div className="page-header">
         <div>
           <h2 className="page-title">Discharge Summary</h2>
-          <p className="page-subtitle">All in-patients and out-patients, with a printable summary for each visit</p>
+          <p className="page-subtitle">In-patients, out-patients and emergency cases, with a printable summary for each</p>
         </div>
       </div>
 
@@ -407,7 +453,7 @@ export default function DischargeSummary() {
             {rows.map((r) => (
               <tr key={r.id}>
                 <td>{r.visitNo}</td>
-                <td><span className={r.type === 'IPD' ? 'badge badge-blue' : 'badge badge-gray'}>{typeLabel(r.type)}</span></td>
+                <td><span className={TYPE_BADGES[r.type]}>{typeLabel(r.type)}</span></td>
                 <td>
                   {r.patientName}
                   <div className="visit-sub">{[r.patientCode, r.patientGender, r.patientAge != null && `${r.patientAge} yrs`].filter(Boolean).join(' · ')}</div>

@@ -11,5 +11,7 @@ module.exports = new mongoose.Schema({
   dosage: { type: String, default: '', trim: true, maxlength: [200, 'Dosage cannot exceed 200 characters'] },
   byName: { type: String, default: '' },
   at: { type: Date, default: Date.now },
-  sale: { type: mongoose.Schema.Types.ObjectId, ref: 'PharmacySale', default: null }
+  sale: { type: mongoose.Schema.Types.ObjectId, ref: 'PharmacySale', default: null },
+  returnedAt: { type: Date }, // set when the dispensed medicine is taken back
+  returnedByName: { type: String }
 });

@@ -161,7 +161,7 @@ export default function Notifications() {
             </thead>
             <tbody>
               {notifications.map((n) => (
-                <tr key={n._id}>
+                <tr key={n.id}>
                   <td>{n.recipientName}</td>
                   <td>{n.recipientPhone}</td>
                   <td>{n.type}</td>
@@ -174,7 +174,7 @@ export default function Notifications() {
                   <td>{formatDateTime(n.sentAt)}</td>
                   <td>{n.deliveredAt ? formatDateTime(n.deliveredAt) : '-'}</td>
                   <td className="action-cell">
-                    <button className="btn btn-sm btn-danger-outline" onClick={() => remove(n._id)}>Remove</button>
+                    <button className="btn btn-sm btn-danger-outline" onClick={() => remove(n.id)}>Remove</button>
                   </td>
                 </tr>
               ))}

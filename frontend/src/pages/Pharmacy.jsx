@@ -1,3 +1,6 @@
+import AllergyBanner from '../components/AllergyBanner';
+import { useConfirm } from '../context/ConfirmContext';
+import { postWithAllergyCheck } from '../utils/allergyCheck';
 import { useEffect, useMemo, useState } from 'react';
 import Select from '../components/Select.jsx';
 import SearchIcon from '../components/SearchIcon.jsx';
@@ -27,6 +30,7 @@ const schedule = (i) => [i.dose, i.frequency, i.days && `${i.days} days`, i.dosa
 
 function SaleModal({ prescription, onClose, onDone }) {
   const toast = useToast();
+  const confirm = useConfirm();
   const [medicines, setMedicines] = useState([]);
   const [mode, setMode] = useState(prescription && !prescription.patientId ? 'walkin' : 'patient'); // patient | walkin
   const [patientId, setPatientId] = useState(prescription?.patientId || '');
@@ -85,7 +89,7 @@ function SaleModal({ prescription, onClose, onDone }) {
         // For a prescription the server decides the billing from the visit.
         ...(mode === 'patient' ? { patientId, ...(visitId && !prescription ? { visitId } : {}) } : { customerName })
       };
-      const res = await api.post('/pharmacy/sales', body);
+      const res = await postWithAllergyCheck(confirm, '/pharmacy/sales', body, 'Dispense anyway');
       if (res.data.warning) toast(res.data.warning, 'error');
       else toast(`Dispensed - ${res.data.saleNo}`);
       onDone();
@@ -130,12 +134,13 @@ function SaleModal({ prescription, onClose, onDone }) {
                   ? <div className="detail-field-value">{prescription.patientName}{prescription.patientCode ? ` (${prescription.patientCode})` : ''}</div>
                   : <PatientSelect required value={patientId} onChange={setPatientId} />}
               </div>
+              {patientId && <div className="span-2"><AllergyBanner patientId={patientId} /></div>}
               {prescription && (
                 <div className="span-2">
                   <label>Billing</label>
                   <div className="detail-field-value">
                     {prescription.type === 'OPD'
-                      ? 'OPD - collect payment now; the invoice is marked Paid'
+                      ? 'OPD - separate unpaid invoice; collect the payment in Billing'
                       : prescription.type === 'ER'
                         ? prescription.open ? 'Emergency - added to the case bill' : prescription.patientId ? 'Emergency (closed) - separate unpaid invoice' : 'Emergency (closed, unregistered) - cash sale'
                         : prescription.open ? 'IPD - added to the admission bill' : 'IPD (discharged) - separate unpaid invoice'}
@@ -198,10 +203,37 @@ function SaleModal({ prescription, onClose, onDone }) {
   );
 }
 
-function SaleDetail({ saleId, onClose }) {
+function SaleDetail({ saleId, onClose, onChanged }) {
+  const { user } = useAuth();
+  const toast = useToast();
+  const confirm = useConfirm();
   const [sale, setSale] = useState(null);
-  useEffect(() => { api.get(`/pharmacy/sales/${saleId}`).then((res) => setSale(res.data)).catch(onClose); }, [saleId]);
+  const [busy, setBusy] = useState(false);
+  const load = () => api.get(`/pharmacy/sales/${saleId}`).then((res) => setSale(res.data)).catch(onClose);
+  useEffect(() => { load(); }, [saleId]);
   if (!sale) return null;
+
+  // Cash and already-paid sales need a refund, which the app doesn't do.
+  const canReturn = ['admin', 'receptionist'].includes(user?.role) && sale.billing !== 'Cash' && sale.invoiceStatus !== 'Paid';
+  const takeBack = async (item) => {
+    if (!(await confirm({
+      title: 'Return medicine',
+      message: `Return ${item.name} × ${item.quantity} to stock and take it off the bill? Only do this if the patient has not taken it.`,
+      confirmText: 'Return',
+      focusCancel: true
+    }))) return;
+    setBusy(true);
+    try {
+      const res = await api.post(`/pharmacy/sales/${saleId}/return`, { medicineId: item.medicine });
+      toast(res.data.message);
+      await load();
+      onChanged?.();
+    } catch (err) {
+      toast(err.response?.data?.message || 'Could not return the medicine', 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
 
   return (
     <HmsModal
@@ -218,10 +250,18 @@ function SaleDetail({ saleId, onClose }) {
           {sale.invoiceNo && <div><label>Invoice</label><div className="detail-field-value">{sale.invoiceNo} · {sale.invoiceStatus}</div></div>}
         </div>
         <table className="table" style={{ marginTop: 14 }}>
-          <thead><tr><th>Medicine</th><th>Qty</th><th>Price</th><th>Amount</th></tr></thead>
+          <thead><tr><th>Medicine</th><th>Qty</th><th>Price</th><th>Amount</th>{canReturn && <th />}</tr></thead>
           <tbody>
-            {sale.items.map((i) => <tr key={i.medicine}><td>{i.name}</td><td>{i.quantity}</td><td>{'₹'}{i.price}</td><td>{'₹'}{i.amount}</td></tr>)}
-            <tr className="visit-total-row"><td colSpan="3">Total</td><td>{'₹'}{sale.total}</td></tr>
+            {sale.items.map((i) => (
+              <tr key={i.medicine}>
+                <td>{i.name}{i.returned > 0 && <div className="visit-sub">Returned to stock</div>}</td>
+                <td>{i.quantity}</td>
+                <td>{'₹'}{i.price}</td>
+                <td>{i.returned > 0 ? <s>{'₹'}{i.amount}</s> : <>{'₹'}{i.amount}</>}</td>
+                {canReturn && <td>{!i.returned && <button type="button" className="btn btn-outline btn-sm" disabled={busy} onClick={() => takeBack(i)}>Return</button>}</td>}
+              </tr>
+            ))}
+            <tr className="visit-total-row"><td colSpan="3">Total</td><td>{'₹'}{sale.total}</td>{canReturn && <td />}</tr>
           </tbody>
         </table>
         {sale.notes && <p className="hms-hint" style={{ marginTop: 10 }}>Notes: {sale.notes}</p>}
@@ -348,7 +388,7 @@ export default function Pharmacy() {
                   {dispensedTab
                     ? v.items.map((i) => (
                       <div key={i.id}>
-                        <span className="badge badge-green">Dispensed</span>
+                        <span className={i.returned ? 'badge badge-yellow' : 'badge badge-green'}>{i.returned ? 'Returned' : 'Dispensed'}</span>
                         <div className="visit-sub">{i.saleNo} · {i.billing === 'Visit' ? 'Added to IPD bill' : i.billing === 'Emergency' ? 'Added to emergency bill' : `${i.invoiceNo} ${i.invoiceStatus}`}</div>
                       </div>
                     ))
@@ -400,7 +440,7 @@ export default function Pharmacy() {
 
       {newSale && <SaleModal onClose={() => setNewSale(false)} onDone={() => { setNewSale(false); load(); }} />}
       {dispense && <SaleModal prescription={dispense} onClose={() => setDispense(null)} onDone={() => { setDispense(null); load(); loadPrescriptions(); }} />}
-      {openId && <SaleDetail saleId={openId} onClose={() => setOpenId(null)} />}
+      {openId && <SaleDetail saleId={openId} onClose={() => setOpenId(null)} onChanged={load} />}
     </div>
   );
 }

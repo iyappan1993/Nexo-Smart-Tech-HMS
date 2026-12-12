@@ -46,7 +46,7 @@ async function buildPrescriptions(body, byName) {
 // Saves the medicines on a visit / emergency case and bills them straight away through Pharmacy (stock is
 // reduced and the bill generated). If the sale fails, e.g. not enough stock, the medicines are taken off
 // again so nothing is half-saved. Throws SaleError for problems the user can fix.
-async function saveAndBill(doc, items, user, isER) {
+async function saveAndBill(doc, items, user, isER, confirmAllergy) {
   const before = doc.prescriptions.length;
   doc.prescriptions.push(...items);
   await doc.save();
@@ -56,6 +56,7 @@ async function saveAndBill(doc, items, user, isER) {
       patientId: doc.patient ? String(doc.patient) : undefined,
       customerName: doc.patient ? undefined : doc.patientName,
       items: added.map((p) => ({ medicineId: String(p.medicine), quantity: p.quantity })),
+      confirmAllergy,
       prescription: { visitId: String(doc._id), type: isER ? 'ER' : doc.type, ids: added.map((p) => String(p._id)) }
     }, user);
   } catch (err) {

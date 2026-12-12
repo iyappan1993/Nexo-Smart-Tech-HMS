@@ -1,7 +1,7 @@
 const Visit = require('../models/Visit');
 const BedAdmission = require('../models/BedAdmission');
-const Invoice = require('../models/Invoice');
 const Doctor = require('../models/Doctor');
+const { insertInvoice } = require('./clinical');
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const todayStr = () => new Date().toLocaleDateString('en-CA'); // YYYY-MM-DD, server local time
@@ -32,9 +32,7 @@ async function invoiceVisit(visit) {
   const items = visit.charges.filter((c) => !c.invoice).map((c) => ({ description: c.description, amount: c.amount }));
   if (items.length === 0) return null;
   const subtotal = items.reduce((sum, i) => sum + i.amount, 0);
-  const count = await Invoice.countDocuments();
-  const invoice = await Invoice.create({
-    invoiceNo: `SRH-INV-${String(count + 1).padStart(4, '0')}`,
+  const invoice = await insertInvoice({
     patientId: visit.patient,
     visitId: visit._id,
     items,
@@ -76,11 +74,8 @@ async function relinkAdmission(oldAdmissionId, newAdmissionId) {
   );
 }
 
-// Called when a bed admission is discharged: bills every bed stay plus extra charges and closes the visit.
-async function finalizeIpdVisit(admissionId, { condition, summary, followUp } = {}) {
-  const visit = await Visit.findOne({ admission: admissionId, type: 'IPD' });
-  if (!visit) return null;
-
+// One line per bed stay, counting a started day as a full day. A stay still running is counted up to now.
+async function bedChargesFor(visit) {
   const stays = await BedAdmission.find({ _id: { $in: visit.admissions } })
     .populate('bed', 'bedNumber ward dailyCharge')
     .sort({ admittedAt: 1 });
@@ -96,10 +91,20 @@ async function finalizeIpdVisit(admissionId, { condition, summary, followUp } = 
       });
     }
   }
+  return bedCharges;
+}
+
+// Called when a bed admission is discharged: bills every bed stay plus extra charges and closes the visit.
+async function finalizeIpdVisit(admissionId, { condition, summary, followUp } = {}) {
+  const visit = await Visit.findOne({ admission: admissionId, type: 'IPD' });
+  if (!visit) return null;
+
+  const bedCharges = await bedChargesFor(visit);
   visit.charges = [...bedCharges, ...visit.charges.filter((c) => c.byName !== 'System')];
   visit.status = 'Discharged';
   visit.endedAt = new Date();
   visit.discharge = { condition: condition || '', summary: summary || '', followUp: followUp || '' };
+  await visit.validate(); // before the invoice exists, so a bad record can't leave an orphan bill
   await invoiceVisit(visit);
   await visit.save();
   return visit;
@@ -120,6 +125,7 @@ module.exports = {
   createVisit,
   nextToken,
   invoiceVisit,
+  bedChargesFor,
   createIpdVisit,
   relinkAdmission,
   finalizeIpdVisit,

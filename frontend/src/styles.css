@@ -322,6 +322,19 @@ body {
 .dx-legend-label { flex: 1; }
 .dx-legend-value { font-weight: 700; color: #0f2e2c; }
 
+.dx-depts { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
+.dx-dept { display: flex; align-items: center; gap: 14px; padding: 14px; border: 1px solid #e3e9e8; border-radius: 14px; }
+.dx-dept-name { font-size: 14.5px; font-weight: 700; color: #0f2e2c; }
+.dx-dept-count { font-size: 13px; color: #4b5f5d; margin-top: 3px; }
+.dx-empty { margin: 0; font-size: 14px; color: #5f7371; }
+
+.allergy-banner { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 12px; padding: 10px 14px; border: 1px solid #e3e9e8; border-radius: 10px; background: #fff; font-size: 14px; color: #243b39; flex-shrink: 0; }
+.allergy-banner-alert { border-color: #f3b4b4; background: #fdecec; color: #8f1d1d; }
+.allergy-banner input { flex: 1; min-width: 180px; }
+
+.lab-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.lab-result-text { white-space: pre-wrap; overflow-wrap: anywhere; margin: 8px 0 4px; padding: 8px 10px; border-radius: 8px; background: #f4f7f7; }
+
 .dx-team { display: flex; align-items: center; gap: 18px; }
 .dx-team .dx-legend { flex: 1; gap: 12px; }
 .dx-donut { position: relative; flex-shrink: 0; }
@@ -1155,13 +1168,14 @@ select.na-shift { padding: 7px 28px 7px 10px; border: 1px solid #d1d5db; border-
 .ds-hospital { font-size: 18px; font-weight: 800; color: #0f4c81; }
 .ds-title { font-size: 14px; font-weight: 700; margin-top: 2px; }
 .ds-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 18px; }
-.ds-fields span { display: inline-block; min-width: 130px; color: #6b7280; }
+.ds-fields span { display: inline-block; min-width: 130px; margin-right: 8px; color: #6b7280; }
 .ds-block { margin-top: 14px; }
 .ds-block h4 { margin: 0 0 4px; font-size: 13px; color: #0f4c81; border-bottom: 1px solid #e5e7eb; padding-bottom: 3px; }
 .ds-block p { margin: 0; white-space: pre-wrap; }
 .ds-block table { width: 100%; border-collapse: collapse; }
 .ds-block th, .ds-block td { text-align: left; padding: 4px 6px; border-bottom: 1px solid #f1f5f9; vertical-align: top; }
 .ds-block .ds-num { text-align: right; white-space: nowrap; }
+.ds-block .ds-pre { white-space: pre-wrap; }
 .ds-edited { margin: 14px 0 0; font-size: 11px; color: #6b7280; }
 .ds-sign { display: flex; justify-content: space-between; margin-top: 48px; }
 .ds-sign div { border-top: 1px solid #6b7280; padding-top: 4px; min-width: 180px; text-align: center; }

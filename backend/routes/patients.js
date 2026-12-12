@@ -12,6 +12,8 @@ const { mongooseErrorResponse } = require('../utils/mongooseError');
 const { notifyPatientRegistration } = require('../utils/notify');
 const { REGISTERED_BY_POPULATE, withLiveRegisteredBy } = require('../utils/registeredBy');
 
+const { cleanAllergies } = require('../utils/allergies');
+
 const router = express.Router();
 router.use(auth);
 
@@ -329,6 +331,20 @@ router.put('/:id', async (req, res, next) => {
   } catch (err) {
     const handled = mongooseErrorResponse(err);
     if (handled) return res.status(handled.status).json({ message: handled.message });
+    next(err);
+  }
+});
+
+// Saved on its own so it can be recorded even when other patient details are still incomplete.
+router.put('/:id/allergies', async (req, res, next) => {
+  try {
+    const { allergies, error } = cleanAllergies(req.body.allergies);
+    if (error) return res.status(400).json({ message: error });
+    const patient = await Patient.findById(req.params.id);
+    if (!patient) return res.status(404).json({ message: 'Patient not found' });
+    await Patient.updateOne({ _id: patient._id }, { $set: { allergies } });
+    res.json({ allergies });
+  } catch (err) {
     next(err);
   }
 });

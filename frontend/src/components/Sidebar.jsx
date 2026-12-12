@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import {
   LayoutDashboard,
@@ -24,7 +24,9 @@ import {
   FlaskConical,
   FileText,
   ChevronDown,
-  ChartColumn
+  ChartColumn,
+  Hospital,
+  TestTube
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 
@@ -45,6 +47,7 @@ const links = [
   { to: '/dialysis', label: 'Dialysis', Icon: Droplets, color: '#2563eb', roles: CLINICAL },
   { to: '/beds', label: 'Bed Management', Icon: BedDouble, color: '#f97316', roles: CLINICAL },
   { to: '/lab-tests', label: 'Lab Test Master', Icon: FlaskConical, color: '#7c3aed', roles: CLINICAL },
+  { to: '/lab-results', label: 'Lab Results', Icon: TestTube, color: '#9333ea', roles: CLINICAL },
   { to: '/medicine', label: 'Medicine', Icon: Pill, color: '#a855f7', roles: CLINICAL },
   { to: '/pharmacy', label: 'Pharmacy', Icon: Store, color: '#059669', roles: CLINICAL },
   { to: '/billing', label: 'Billing', Icon: CreditCard, color: '#8b5cf6', roles: STAFF },
@@ -60,6 +63,9 @@ const facilityRoles = [
   { to: '/nurses', label: 'Nurses', Icon: HeartHandshake, color: '#ec4899' },
   { to: '/doctors', label: 'Doctors', Icon: Stethoscope, color: '#10b981' }
 ];
+
+// Shown together under the collapsible "Clinical" group, in this order.
+const clinicalGroupPaths = ['/opd', '/ipd', '/icu', '/emergency'];
 
 // Detail pages (e.g. /users/:id) should keep their parent list link highlighted.
 // /nurses/attendance is its own separate sidebar item, so it's excluded from the /nurses match.
@@ -85,13 +91,21 @@ export default function Sidebar({ collapsed, onToggle, onNavigate }) {
     facilityPaths.some((p) => isFacilityRoleActive(location.pathname, p))
   );
 
+  const inClinicalGroup = clinicalGroupPaths.some((p) => location.pathname === p || location.pathname.startsWith(`${p}/`));
+  const [clinicalOpen, setClinicalOpen] = useState(inClinicalGroup);
+  // Open the group when one of its pages is reached from elsewhere, e.g. a dashboard shortcut.
+  useEffect(() => {
+    if (inClinicalGroup) setClinicalOpen(true);
+  }, [inClinicalGroup]);
+
   // Doctors and nurses get a flat, limited menu instead of the Facility Users group.
   const isLimitedRole = user?.role === 'doctor' || user?.role === 'nurse';
   const visibleRoles = facilityRoles.filter((r) => !r.adminOnly || user?.role === 'admin');
   const visibleLinks = links.filter((l) => !l.roles || l.roles.includes(user?.role));
-  // "Nurse Attendance" belongs with the people-management links; the rest are clinical.
+  // "Nurse Attendance" belongs with the people-management links; the rest follow it.
   const peopleLinks = visibleLinks.filter((l) => l.to === '/nurses/attendance');
-  const clinicalLinks = visibleLinks.filter((l) => l.to !== '/nurses/attendance');
+  const clinicalLinks = clinicalGroupPaths.map((to) => visibleLinks.find((l) => l.to === to)).filter(Boolean);
+  const otherLinks = visibleLinks.filter((l) => l.to !== '/nurses/attendance' && !clinicalGroupPaths.includes(l.to));
 
   const renderLink = (link) => (
     <NavLink
@@ -105,6 +119,37 @@ export default function Sidebar({ collapsed, onToggle, onNavigate }) {
       <NavIcon Icon={link.Icon} color={link.color} />
       {!collapsed && <span className="nav-label">{link.label}</span>}
     </NavLink>
+  );
+
+  // The icon-only sidebar has no room for a group, so its pages are listed directly.
+  const clinicalSection = collapsed ? clinicalLinks.map(renderLink) : clinicalLinks.length > 0 && (
+    <>
+      <button
+        type="button"
+        className="nav-link nav-group-toggle"
+        aria-expanded={clinicalOpen}
+        onClick={() => setClinicalOpen((o) => !o)}
+      >
+        <NavIcon Icon={Hospital} color="#0ea5e9" />
+        <span className="nav-label">Clinical</span>
+        <ChevronDown size={15} aria-hidden="true" className={'nav-chevron' + (clinicalOpen ? ' open' : '')} />
+      </button>
+      {clinicalOpen && (
+        <div className="nav-subgroup">
+          {clinicalLinks.map((link) => (
+            <NavLink
+              key={link.to}
+              to={link.to}
+              className={({ isActive }) => 'nav-link nav-sublink' + (isActive ? ' active' : '')}
+              onClick={onNavigate}
+            >
+              <NavIcon Icon={link.Icon} color={link.color} size="sm" />
+              <span className="nav-label">{link.label}</span>
+            </NavLink>
+          ))}
+        </div>
+      )}
+    </>
   );
 
   return (
@@ -190,7 +235,12 @@ export default function Sidebar({ collapsed, onToggle, onNavigate }) {
 
         {peopleLinks.map(renderLink)}
 
-        {clinicalLinks.map(renderLink)}
+        {otherLinks.map((link) => (
+          <Fragment key={link.to}>
+            {renderLink(link)}
+            {link.to === '/appointments' && clinicalSection}
+          </Fragment>
+        ))}
       </nav>
     </aside>
   );

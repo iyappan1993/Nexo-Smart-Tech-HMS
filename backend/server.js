@@ -23,6 +23,7 @@ const bedRoutes = require('./routes/beds');
 const visitRoutes = require('./routes/visits');
 const medicineRoutes = require('./routes/medicines');
 const labTestRoutes = require('./routes/labTests');
+const labResultRoutes = require('./routes/labResults');
 const reportRoutes = require('./routes/reports');
 const pharmacyRoutes = require('./routes/pharmacy');
 const emergencyRoutes = require('./routes/emergency');
@@ -46,7 +47,8 @@ app.use('/api/patients/:id/documents', express.json({ limit: '15mb' }));
 app.use(express.json({ limit: '3mb' }));
 app.use(morgan('dev'));
 // Serves generated invoice PDFs so WaAPI can fetch them by public URL (see BASE_URL in .env)
-app.use('/invoices', express.static(path.join(__dirname, 'public', 'invoices')));
+// Only the hard-to-guess names are served; a bare invoice number would let anyone walk through every bill.
+app.use('/invoices', (req, res, next) => (/^\/[\w-]+-[a-f0-9]{24}\.pdf$/.test(req.path) ? next() : res.sendStatus(404)), express.static(path.join(__dirname, 'public', 'invoices')));
 
 app.get('/api/health', (req, res) => {
   res.json({ status: 'ok', hospital: 'Nexo Smart Tech', time: new Date().toISOString() });
@@ -69,6 +71,7 @@ app.use('/api/beds', bedRoutes);
 app.use('/api/visits', visitRoutes);
 app.use('/api/medicines', medicineRoutes);
 app.use('/api/lab-tests', labTestRoutes);
+app.use('/api/lab-results', labResultRoutes);
 app.use('/api/reports', reportRoutes);
 app.use('/api/pharmacy', pharmacyRoutes);
 app.use('/api/emergency', emergencyRoutes);

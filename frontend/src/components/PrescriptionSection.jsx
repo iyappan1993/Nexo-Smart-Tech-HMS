@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import Select from './Select.jsx';
 import api from '../api/axios';
 import { useToast } from '../context/ToastContext';
+import { useConfirm } from '../context/ConfirmContext';
+import { postWithAllergyCheck } from '../utils/allergyCheck';
 import { formatDateTime } from '../utils/date';
 
 // perDay is used to suggest the quantity (one unit per dose); null means the doctor types it.
@@ -17,8 +19,9 @@ const EMPTY = { medicineId: '', dose: '', frequency: '', days: '', quantity: '',
 
 // The doctor's medicine list on a visit or emergency case. `baseUrl` is that record's API path, and
 // `run(action, message)` is the parent's helper that calls the API and reloads the record.
-export default function PrescriptionSection({ items = [], baseUrl, canPrescribe, busy, run }) {
+export default function PrescriptionSection({ items = [], baseUrl, canPrescribe, canReturn, busy, run, unsaved }) {
   const toast = useToast();
+  const confirm = useConfirm();
   const [medicines, setMedicines] = useState([]);
   const [rx, setRx] = useState(EMPTY);
   const [draft, setDraft] = useState([]); // medicines typed in but not saved yet
@@ -33,6 +36,16 @@ export default function PrescriptionSection({ items = [], baseUrl, canPrescribe,
       })
       .catch(() => toast('Could not load the medicine list', 'error'));
   }, []);
+
+  // Tells the parent (and the browser, on refresh or tab close) that there is something to lose.
+  const pending = canPrescribe && (draft.length > 0 || Boolean(rx.medicineId));
+  useEffect(() => {
+    unsaved.current = pending;
+    if (!pending) return undefined;
+    const warn = (e) => { e.preventDefault(); e.returnValue = ''; };
+    window.addEventListener('beforeunload', warn);
+    return () => { unsaved.current = false; window.removeEventListener('beforeunload', warn); };
+  }, [pending]);
 
   // Changing frequency or days recalculates the quantity; it can still be overtyped.
   const setSchedule = (patch) => {
@@ -52,10 +65,23 @@ export default function PrescriptionSection({ items = [], baseUrl, canPrescribe,
   const save = async () => {
     if (rx.medicineId) return toast('Click + Add Medicine first, to add the medicine you are typing', 'error');
     const payload = draft.map(({ medicineId, dose, frequency, days, quantity, dosage }) => ({ medicineId, dose, frequency, dosage, days: Number(days), quantity: Number(quantity) }));
-    const res = await run(() => api.post(`${baseUrl}/prescriptions`, { items: payload }), draft.length > 1 ? `${draft.length} medicines saved and billed in Pharmacy` : 'Medicine saved and billed in Pharmacy');
-    if (res) setDraft([]);
+    const res = await run(() => postWithAllergyCheck(confirm, `${baseUrl}/prescriptions`, { items: payload }, 'Prescribe anyway'));
+    if (!res) return;
+    setDraft([]);
+    // A warning means the medicines went out but no bill was made, so it replaces the success message.
+    if (res.data.warning) toast(res.data.warning, 'error');
+    else toast(payload.length > 1 ? `${payload.length} medicines saved and billed in Pharmacy` : 'Medicine saved and billed in Pharmacy');
   };
-  const remove = (item) => run(() => api.delete(`${baseUrl}/prescriptions/${item._id}`), 'Medicine removed');
+  const takeBack = async (item) => {
+    if (!(await confirm({
+      title: 'Return medicine',
+      message: `Return ${item.name} × ${item.quantity} to stock and take it off the bill? Only do this if the patient has not taken it.`,
+      confirmText: 'Return',
+      focusCancel: true
+    }))) return;
+    run(() => api.post(`/pharmacy/sales/${item.sale}/return`, { medicineId: item.medicine }), 'Medicine returned to stock');
+  };
+  const remove = (item) => run(() => api.delete(`${baseUrl}/prescriptions/${item.id}`), 'Medicine removed');
 
   return (
     <div className="appt-detail-section">
@@ -63,14 +89,15 @@ export default function PrescriptionSection({ items = [], baseUrl, canPrescribe,
       <div className="visit-section-body hms-form">
         {items.length === 0 && <div className="visit-empty">No medicines added</div>}
         {items.map((item) => (
-          <div className="visit-note" key={item._id}>
+          <div className="visit-note" key={item.id}>
             <div className="visit-note-head">
-              <span className={item.sale ? 'badge badge-green' : 'badge badge-yellow'}>{item.sale ? 'Dispensed / Billed' : 'Pending'}</span>
+              <span className={item.sale && !item.returnedAt ? 'badge badge-green' : 'badge badge-yellow'}>{item.returnedAt ? 'Returned' : item.sale ? 'Dispensed / Billed' : 'Pending'}</span>
               <span>{item.byName} · {formatDateTime(item.at)}</span>
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
               <span>{item.name} × {item.quantity}{[item.dose, item.frequency, item.days && `${item.days} days`, item.dosage].filter(Boolean).map((t) => ` · ${t}`).join('')}</span>
               {canPrescribe && !item.sale && <button type="button" className="btn btn-danger-outline btn-sm" disabled={busy} onClick={() => remove(item)}>Remove</button>}
+              {canReturn && item.sale && !item.returnedAt && <button type="button" className="btn btn-outline btn-sm" disabled={busy} onClick={() => takeBack(item)}>Return</button>}
             </div>
           </div>
         ))}

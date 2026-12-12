@@ -28,7 +28,7 @@ router.get('/stats', async (req, res) => {
   const today = new Date().toISOString().slice(0, 10);
   const todaysAppointments = appointments.filter((a) => a.date === today);
   const revenue = invoices.filter((i) => i.status === 'Paid').reduce((s, i) => s + i.total, 0);
-  const pendingRevenue = invoices.filter((i) => i.status === 'Unpaid').reduce((s, i) => s + i.total, 0);
+  const pendingRevenue = invoices.filter((i) => i.status !== 'Paid' && i.status !== 'Cancelled').reduce((s, i) => s + i.total, 0);
 
   const upcomingAppointmentsAll = appointments
     .filter(isUpcoming)
@@ -48,7 +48,9 @@ router.get('/stats', async (req, res) => {
   doctors.forEach((d) => { const name = d.department || 'Other'; byDepartment.set(name, (byDepartment.get(name) || 0) + 1); });
 
   res.json({
-    doctorsByDepartment: [...byDepartment].map(([department, count]) => ({ department, count })).sort((a, b) => b.count - a.count),
+    // Busiest departments first, then A–Z so equal counts are easy to scan.
+    doctorsByDepartment: [...byDepartment].map(([department, count]) => ({ department, count }))
+      .sort((a, b) => b.count - a.count || a.department.localeCompare(b.department)),
     totalPatients: patients.length,
     totalDoctors: doctors.length,
     totalNurses: nurses.length,

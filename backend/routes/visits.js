@@ -5,7 +5,9 @@ const Doctor = require('../models/Doctor');
 const Appointment = require('../models/Appointment');
 const LabTest = require('../models/LabTest');
 const { buildPrescriptions, saveAndBill, SaleError } = require('../utils/prescriptions');
+const { isMedicineCharge } = require('../utils/pharmacySale');
 const Invoice = require('../models/Invoice');
+const PharmacySale = require('../models/PharmacySale');
 const { auth, requireRole } = require('../middleware/auth');
 const { mongooseErrorResponse } = require('../utils/mongooseError');
 const { createInvoice } = require('../utils/clinical');
@@ -79,6 +81,19 @@ const visitView = (v, full = false) => {
   };
 };
 
+// Medicine sales billed on their own invoice (OPD), which the visit's charges don't include.
+async function medicineBills(visit) {
+  const ids = visit.prescriptions.map((p) => p.sale).filter(Boolean);
+  if (ids.length === 0) return [];
+  const sales = await PharmacySale.find({ _id: { $in: ids }, billing: 'Invoice' }).sort({ createdAt: 1 }).populate('invoice', 'invoiceNo status total');
+  return sales.map((s) => ({
+    saleNo: s.saleNo,
+    invoiceNo: s.invoice?.invoiceNo || '',
+    status: s.invoice?.status || 'Not billed',
+    amount: s.invoice && s.invoice.status !== 'Cancelled' ? s.invoice.total : s.total
+  }));
+}
+
 const populateVisit = (q) =>
   q
     .populate('patient', 'name patientId primaryPhone age gender')
@@ -144,7 +159,7 @@ router.get('/:id', async (req, res) => {
     .populate('invoice', 'invoiceNo status')
     .populate('charges.invoice', 'invoiceNo status');
   if (!visit) return res.status(404).json({ message: 'Visit not found' });
-  res.json(visitView(visit, true));
+  res.json({ ...visitView(visit, true), medicineBills: await medicineBills(visit) });
 });
 
 // POST /api/visits/opd - check a patient in (walk-in, or from a scheduled appointment)
@@ -276,6 +291,12 @@ router.post('/:id/cancel', requireRole('admin', 'receptionist', 'doctor'), async
   try {
     const visit = await openVisit(req, res, ['OPD']);
     if (!visit) return;
+    // Dispensed medicines must come back, or be paid for, before the visit can be dropped.
+    const dispensed = visit.prescriptions.filter((p) => p.sale && !p.returnedAt).map((p) => p.sale);
+    const sales = dispensed.length ? await PharmacySale.find({ _id: { $in: dispensed } }).populate('invoice', 'status') : [];
+    if (sales.some((s) => s.invoice?.status !== 'Paid')) {
+      return res.status(400).json({ message: 'Medicines were dispensed on this visit. Return them, or collect payment in Billing, before cancelling' });
+    }
     visit.status = 'Cancelled';
     visit.endedAt = new Date();
     await visit.save();
@@ -355,10 +376,10 @@ router.post('/:id/prescriptions', requireRole(...CLINICAL), async (req, res, nex
     if (!visit) return;
     const { items, error } = await buildPrescriptions(req.body, userName(req.user));
     if (error) return res.status(400).json({ message: error });
-    const { sale, warning } = await saveAndBill(visit, items, req.user, false);
+    const { sale, warning } = await saveAndBill(visit, items, req.user, false, req.body.confirmAllergy);
     res.status(201).json({ message: `${items.length > 1 ? `${items.length} medicines` : 'Medicine'} saved and billed in Pharmacy (${sale.saleNo})`, saleNo: sale.saleNo, ...(warning ? { warning } : {}) });
   } catch (err) {
-    if (err instanceof SaleError) return res.status(err.status).json({ message: err.message });
+    if (err instanceof SaleError) return res.status(err.status).json({ message: err.message, code: err.code });
     sendError(err, res, next);
   }
 });
@@ -384,6 +405,8 @@ router.delete('/:id/charges/:chargeId', requireRole(...BILLERS), async (req, res
     if (!visit) return;
     const charge = visit.charges.id(req.params.chargeId);
     if (!charge) return res.status(404).json({ message: 'Charge not found' });
+    if (isMedicineCharge(charge)) return res.status(400).json({ message: 'Medicine charges cannot be removed. Use Return on the medicine instead' });
+    if (charge.result) return res.status(400).json({ message: 'This test has a result recorded, so it cannot be removed' });
     const invoice = charge.invoice ? await Invoice.findById(charge.invoice) : null;
     if (invoice?.status === 'Paid') return res.status(400).json({ message: `${invoice.invoiceNo} is already paid, so this charge cannot be removed` });
     charge.deleteOne();

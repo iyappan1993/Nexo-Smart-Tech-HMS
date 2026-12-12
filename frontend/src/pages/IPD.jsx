@@ -1,14 +1,13 @@
 import Select from '../components/Select.jsx';
 import SearchIcon from '../components/SearchIcon.jsx';
 import FilterDropdown from '../components/FilterDropdown';
-import HmsModal from '../components/HmsModal.jsx';
 import { useEffect, useRef, useState } from 'react';
 import api from '../api/axios';
 import { useAuth } from '../context/AuthContext';
-import { useToast } from '../context/ToastContext';
 import Pagination from '../components/Pagination';
 import VisitDetail, { statusBadge } from '../components/VisitDetail';
 import AdmitModal from '../components/AdmitModal';
+import DischargeModal from '../components/DischargeModal';
 import { getPageSize } from '../utils/pagination';
 import { formatDateTime } from '../utils/date';
 import Breadcrumb from '../components/Breadcrumb';
@@ -16,66 +15,6 @@ import Breadcrumb from '../components/Breadcrumb';
 const DAY_MS = 24 * 60 * 60 * 1000;
 const daysSince = (from) => Math.max(1, Math.ceil((Date.now() - new Date(from)) / DAY_MS));
 const TABS = ['Admitted', 'Discharged'];
-const CONDITIONS = ['Recovered', 'Improved', 'Stable', 'Referred', 'LAMA', 'Absconded', 'Deceased'];
-
-function DischargeModal({ visit, onClose, onDone }) {
-  const toast = useToast();
-  const [form, setForm] = useState({ condition: '', summary: '', followUp: '' });
-  const [error, setError] = useState('');
-  const [saving, setSaving] = useState(false);
-
-  const submit = async (e) => {
-    e.preventDefault();
-    setSaving(true);
-    setError('');
-    try {
-      const res = await api.post(`/beds/${visit.bedId}/discharge`, { ...form, notes: form.summary });
-      if (res.data.warning) toast(res.data.warning, 'error');
-      else toast('Patient discharged and bill generated');
-      onDone();
-    } catch (err) {
-      const message = err.response?.data?.message || 'Something went wrong';
-      setError(message);
-      toast(message, 'error');
-      setSaving(false);
-    }
-  };
-
-  return (
-    <HmsModal
-      title={`Discharge - ${visit.patientName}`}
-      onClose={onClose}
-      footer={
-        <>
-          <button className="btn btn-outline" type="button" onClick={onClose}>Cancel</button>
-          <button className="btn btn-primary" type="submit" form="discharge-form" disabled={saving}>{saving ? 'Discharging...' : 'Discharge & Bill'}</button>
-        </>
-      }
-    >
-      <form id="discharge-form" onSubmit={submit} className="hms-form">
-        {error && <div className="alert-error">{error}</div>}
-        <p className="hms-hint">Bed {visit.bedNumber} will be freed and a bill generated from every bed stay plus any added charges.</p>
-        <div className="hms-grid">
-          <div className="span-2">
-            <label>Condition at Discharge</label>
-            <Select required value={form.condition} onChange={(e) => setForm({ ...form, condition: e.target.value })}>
-              <option value="">Select condition</option>
-              {CONDITIONS.map((c) => <option key={c}>{c}</option>)}
-            </Select>
-          </div>
-          <div className="span-2">
-            <label>Discharge Summary</label>
-            <textarea rows={4} maxLength={2000} value={form.summary} onChange={(e) => setForm({ ...form, summary: e.target.value })} placeholder="Course in hospital, treatment given, medication on discharge..." />
-          </div>
-          <div className="span-2">
-            <label>Follow-up Instructions</label>
-            <input maxLength={500} value={form.followUp} onChange={(e) => setForm({ ...form, followUp: e.target.value })} placeholder="e.g. Review after 1 week" />
-          </div>
-        </div>
-      </form>
-    </HmsModal>
-  );
-}
 
 export default function IPD() {
   const { user } = useAuth();
@@ -227,7 +166,7 @@ export default function IPD() {
           onDischarge={(v) => setDischarge(v)}
         />
       )}
-      {discharge && <DischargeModal visit={discharge} onClose={() => setDischarge(null)} onDone={() => { setDischarge(null); setOpenId(null); load(); }} />}
+      {discharge && <DischargeModal bedId={discharge.bedId} bedNumber={discharge.bedNumber} patientName={discharge.patientName} onClose={() => setDischarge(null)} onDone={() => { setDischarge(null); setOpenId(null); load(); }} />}
     </div>
   );
 }

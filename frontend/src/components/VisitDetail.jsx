@@ -3,6 +3,9 @@ import Select from './Select.jsx';
 import DatePicker from './DatePicker.jsx';
 import HmsModal from './HmsModal.jsx';
 import PrescriptionSection from './PrescriptionSection.jsx';
+import AllergyBanner from './AllergyBanner.jsx';
+import RecordLabResults from './RecordLabResults.jsx';
+import { isMedicineCharge, useUnsavedMedicines } from '../utils/medicines';
 import api from '../api/axios';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
@@ -98,6 +101,7 @@ export default function VisitDetail({ visitId, onClose, onChanged, onDischarge, 
   const [labTests, setLabTests] = useState([]);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const { unsaved, guard, remind } = useUnsavedMedicines();
 
   const load = () =>
     api.get(`/visits/${visitId}`).then((res) => {
@@ -144,7 +148,8 @@ export default function VisitDetail({ visitId, onClose, onChanged, onDischarge, 
 
   // OPD visits don't capture vitals (taken at patient registration), so don't send them
   const payload = () => { if (!isOpd) return form; const { vitals, ...rest } = form; return rest; };
-  const save = () => run(() => api.put(`/visits/${visit.id}/consultation`, payload()), 'Saved');
+  const save = async () => { if (await run(() => api.put(`/visits/${visit.id}/consultation`, payload()), 'Saved')) remind(); };
+  const close = () => guard(onClose);
 
   const complete = async () => {
     if (!(await confirm({ title: 'Complete Consultation', message: 'Finish this consultation and generate the bill?', confirmText: 'Complete' }))) return;
@@ -185,7 +190,7 @@ export default function VisitDetail({ visitId, onClose, onChanged, onDischarge, 
       : { labTestId: e.target.value, description: '', amount: '' });
   };
 
-  const removeCharge = (c) => run(() => api.delete(`/visits/${visit.id}/charges/${c._id}`), 'Charge removed');
+  const removeCharge = (c) => run(() => api.delete(`/visits/${visit.id}/charges/${c.id}`), 'Charge removed');
 
   const total = visit.charges.reduce((sum, c) => sum + c.amount, 0);
   const showChargeActions = isOpen && canBill;
@@ -196,9 +201,9 @@ export default function VisitDetail({ visitId, onClose, onChanged, onDischarge, 
         <button className="btn btn-danger-outline" disabled={busy} onClick={cancel} style={{ marginRight: 'auto' }}>Cancel Visit</button>
       )}
       {!isOpd && isOpen && canManageBed && onDischarge && (
-        <button className="btn btn-danger-outline" onClick={() => onDischarge(visit)} style={{ marginRight: 'auto' }}>Discharge</button>
+        <button className="btn btn-danger-outline" onClick={() => guard(() => onDischarge(visit))} style={{ marginRight: 'auto' }}>Discharge</button>
       )}
-      <button className="btn btn-outline" onClick={onClose}>Close</button>
+      <button className="btn btn-outline" onClick={close}>Close</button>
       {!readOnly && <button className="btn btn-outline" disabled={busy} onClick={save}>Save</button>}
       {isOpd && visit.status === 'Registered' && isClinician && (
         <button className="btn btn-primary" disabled={busy} onClick={() => run(() => api.post(`/visits/${visit.id}/start`), 'Consultation started')}>Start Consultation</button>
@@ -208,7 +213,7 @@ export default function VisitDetail({ visitId, onClose, onChanged, onDischarge, 
           <div className="hms-form visit-fee">
             <input type="number" min="0" placeholder="Fee (default: doctor fee)" value={fee} onChange={(e) => setFee(e.target.value)} title="Consultation fee" />
           </div>
-          <button className="btn btn-primary" disabled={busy} onClick={complete}>Complete &amp; Bill</button>
+          <button className="btn btn-primary" disabled={busy} onClick={() => guard(complete)}>Complete &amp; Bill</button>
         </>
       )}
       {isOpd && visit.status === 'Completed' && canManageBed && onAdmit && (
@@ -222,10 +227,11 @@ export default function VisitDetail({ visitId, onClose, onChanged, onDischarge, 
       drawer
       title={`${isOpd ? 'OPD' : 'IPD'} Visit · ${visit.visitNo}`}
       badge={<span className={statusBadge(visit.status)}>{statusLabel(visit.status)}</span>}
-      onClose={onClose}
+      onClose={close}
       footer={footer}
     >
       <div className="appt-detail-body" style={{ padding: 0 }}>
+        <AllergyBanner patientId={visit.patientId} />
         <div className="appt-detail-sidebar">
           <div className="appt-detail-name">{visit.patientName}</div>
           <div className="appt-detail-field"><label>Patient ID</label><span>{visit.patientCode || '-'}</span></div>
@@ -287,7 +293,7 @@ export default function VisitDetail({ visitId, onClose, onChanged, onDischarge, 
             <Section title={`Progress Notes (${visit.progress.length})`}>
               {visit.progress.length === 0 && <div className="visit-empty">No notes yet</div>}
               {[...visit.progress].reverse().map((p) => (
-                <div className="visit-note" key={p._id}>
+                <div className="visit-note" key={p.id}>
                   <div className="visit-note-head">
                     <span className={p.kind === 'Doctor' ? 'badge badge-blue' : 'badge badge-green'}>{p.kind}</span>
                     <span>{p.byName} · {formatDateTime(p.at)}</span>
@@ -330,7 +336,13 @@ export default function VisitDetail({ visitId, onClose, onChanged, onDischarge, 
             </Section>
           )}
 
-          <PrescriptionSection items={visit.prescriptions} baseUrl={`/visits/${visit.id}`} canPrescribe={isOpen && isClinician} busy={busy} run={run} />
+          <PrescriptionSection items={visit.prescriptions} baseUrl={`/visits/${visit.id}`} canPrescribe={isOpen && isClinician} canReturn={isClinician && visit.status !== 'Cancelled'} busy={busy} run={run} unsaved={unsaved} />
+
+          {visit.charges.some((c) => c.labTest) && (
+            <Section title="Lab Results">
+              <RecordLabResults recordId={visit.id} refreshKey={visit.charges.length} />
+            </Section>
+          )}
 
           <Section title="Charges & Billing" action={visit.invoiceNo && <span className={visit.invoiceStatus === 'Paid' ? 'badge badge-green' : 'badge badge-yellow'}>{visit.invoiceNo} · {visit.invoiceStatus}</span>}>
             <table className="table">
@@ -339,14 +351,15 @@ export default function VisitDetail({ visitId, onClose, onChanged, onDischarge, 
               </thead>
               <tbody>
                 {visit.charges.map((c) => (
-                  <tr key={c._id}>
+                  <tr key={c.id}>
                     <td>
                       {c.description}
                       {c.invoice && <div className="visit-sub">{c.invoice.invoiceNo} · {c.invoice.status}</div>}
+                      {showChargeActions && isMedicineCharge(c) && <div className="visit-sub">To take it back, use Return under Medicines or in Pharmacy</div>}
                     </td>
                     <td>{'₹'}{c.amount}</td>
                     {showChargeActions && (
-                      <td>{c.byName !== 'System' && c.invoice?.status !== 'Paid' && <button type="button" className="btn btn-danger-outline btn-sm" disabled={busy} onClick={() => removeCharge(c)}>Remove</button>}</td>
+                      <td>{c.byName !== 'System' && !isMedicineCharge(c) && c.invoice?.status !== 'Paid' && <button type="button" className="btn btn-danger-outline btn-sm" disabled={busy} onClick={() => removeCharge(c)}>Remove</button>}</td>
                     )}
                   </tr>
                 ))}
@@ -378,7 +391,23 @@ export default function VisitDetail({ visitId, onClose, onChanged, onDischarge, 
                 <button className="btn btn-outline" type="submit" disabled={busy}>+ Add Charge</button>
               </form>
             )}
-            {visit.invoiceNo && <p className="hms-hint" style={{ margin: '10px 0 0' }}>Payment is managed in Billing.</p>}
+            {visit.medicineBills?.length > 0 && (
+              <div style={{ marginTop: 14 }}>
+                <label>Medicine bills (separate from the visit bill)</label>
+                <table className="table">
+                  <tbody>
+                    {visit.medicineBills.map((b) => (
+                      <tr key={b.saleNo}>
+                        <td>Pharmacy {b.saleNo}{b.invoiceNo && <div className="visit-sub">{b.invoiceNo}</div>}</td>
+                        <td style={{ width: 90 }}><span className={b.status === 'Paid' ? 'badge badge-green' : 'badge badge-yellow'}>{b.status}</span></td>
+                        <td style={{ width: 120 }}>{'₹'}{b.status === 'Cancelled' ? 0 : b.amount}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            {(visit.invoiceNo || visit.medicineBills?.length > 0) && <p className="hms-hint" style={{ margin: '10px 0 0' }}>Payment is managed in Billing.</p>}
           </Section>
         </div>
       </div>

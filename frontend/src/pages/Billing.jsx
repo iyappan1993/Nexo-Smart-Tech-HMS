@@ -3,6 +3,7 @@ import SearchIcon from '../components/SearchIcon.jsx';
 import { useEffect, useState, useRef } from 'react';
 import api from '../api/axios';
 import { useToast } from '../context/ToastContext';
+import { useAuth } from '../context/AuthContext';
 import { formatDate } from '../utils/date';
 import Pagination from '../components/Pagination';
 import FilterDropdown from '../components/FilterDropdown';
@@ -35,8 +36,60 @@ function ChargeSummary({ invoice }) {
   );
 }
 
+// Discount or cancellation of an unpaid invoice; both need a reason.
+function AdjustModal({ invoice, type, onClose, onDone }) {
+  const toast = useToast();
+  const [amount, setAmount] = useState(String(invoice.discount || ''));
+  const [reason, setReason] = useState('');
+  const [saving, setSaving] = useState(false);
+  const discounting = type === 'discount';
+  const gross = invoice.subtotal + (invoice.tax || 0);
+
+  const submit = async (e) => {
+    e.preventDefault();
+    setSaving(true);
+    try {
+      const res = await api.put(`/billing/${invoice.id}/${type}`, discounting ? { discount: Number(amount), reason } : { reason });
+      toast(res.data.message);
+      onDone();
+    } catch (err) {
+      toast(err.response?.data?.message || 'Something went wrong', 'error');
+      setSaving(false);
+    }
+  };
+
+  return (
+    <HmsModal
+      title={`${discounting ? 'Discount' : 'Cancel'} - ${invoice.invoiceNo}`}
+      onClose={onClose}
+      footer={
+        <>
+          <button type="button" className="btn btn-outline" onClick={onClose}>Back</button>
+          <button type="submit" form="adjust-form" className={'btn ' + (discounting ? 'btn-primary' : 'btn-danger')} disabled={saving}>{discounting ? 'Apply discount' : 'Cancel invoice'}</button>
+        </>
+      }
+    >
+      <form id="adjust-form" className="hms-form" onSubmit={submit}>
+        <p>{invoice.patientName} · <strong>₹{invoice.total.toFixed(2)}</strong></p>
+        {discounting && (
+          <>
+            <label>Discount (₹) on ₹{gross.toFixed(2)}</label>
+            <input type="number" required min="0" max={gross} step="0.01" autoFocus value={amount} onChange={(e) => setAmount(e.target.value)} />
+          </>
+        )}
+        <label style={{ marginTop: 10 }}>Reason</label>
+        <input required={!discounting || Number(amount) > 0} maxLength={200} value={reason} onChange={(e) => setReason(e.target.value)} />
+      </form>
+    </HmsModal>
+  );
+}
+
 export default function Billing() {
   const toast = useToast();
+  const { user } = useAuth();
+  const isAdmin = user?.role === 'admin';
+  const [stats, setStats] = useState({ paid: 0, paidAmount: 0, unpaid: 0, unpaidAmount: 0 });
+  const [adjust, setAdjust] = useState(null); // { invoice, type: 'discount' | 'cancel' }
   const [invoices, setInvoices] = useState([]);
   const [page, setPage] = useState(1);
   const [pages, setPages] = useState(1);
@@ -70,7 +123,8 @@ export default function Billing() {
       setPage(res.data.page || p);
       setPages(res.data.pages || 1);
       setTotal(res.data.total || 0);
-    });
+      if (res.data.stats) setStats(res.data.stats);
+    }).catch((err) => toast(err.response?.data?.message || 'Could not load the invoices', 'error'));
   };
 
   useEffect(() => {
@@ -117,7 +171,16 @@ export default function Billing() {
       setError('Please select a patient');
       return;
     }
-    const itemsToSend = items.filter((it) => it.description && it.amount);
+    const itemsToSend = items.filter((it) => it.description.trim() || it.amount);
+    // A half-filled row would otherwise be dropped from the bill without a word.
+    if (itemsToSend.some((it) => !it.description.trim() || !(Number(it.amount) > 0))) {
+      setError('Every item needs a description and an amount greater than zero');
+      return;
+    }
+    if (discountAmount > subtotal + taxAmount) {
+      setError('Discount cannot be more than the bill amount');
+      return;
+    }
     if (itemsToSend.length === 0) {
       setError('Please add at least one item');
       return;
@@ -131,9 +194,7 @@ export default function Billing() {
           quantity: Number(it.quantity || 1)
         })),
         discount: discountAmount,
-        tax: taxAmount,
-        subtotal,
-        total: invoiceTotal
+        tax: taxAmount
       });
       setPatientId('');
       setPatientQuery('');
@@ -193,9 +254,6 @@ export default function Billing() {
     load(search, 1, '');
   };
 
-  const paidCount = invoices.filter(i => i.status === 'Paid').length;
-  const unpaidCount = invoices.filter(i => i.status !== 'Paid' && i.status !== 'Cancelled').length;
-  const totalRevenue = invoices.reduce((sum, i) => sum + (i.status === 'Paid' ? i.total : 0), 0);
 
   return (
     <div className="page">
@@ -219,15 +277,16 @@ export default function Billing() {
           </div>
           <div style={{ background: '#dcfce7', padding: '16px', borderRadius: '8px', border: '1px solid #86efac' }}>
             <p style={{ fontSize: '12px', color: '#166534', fontWeight: '600', marginBottom: '4px' }}>Paid</p>
-            <p style={{ fontSize: '24px', fontWeight: 'bold', color: '#15803d' }}>{paidCount}</p>
+            <p style={{ fontSize: '24px', fontWeight: 'bold', color: '#15803d' }}>{stats.paid}</p>
           </div>
           <div style={{ background: '#fee2e2', padding: '16px', borderRadius: '8px', border: '1px solid #fca5a5' }}>
             <p style={{ fontSize: '12px', color: '#991b1b', fontWeight: '600', marginBottom: '4px' }}>Unpaid</p>
-            <p style={{ fontSize: '24px', fontWeight: 'bold', color: '#dc2626' }}>{unpaidCount}</p>
+            <p style={{ fontSize: '24px', fontWeight: 'bold', color: '#dc2626' }}>{stats.unpaid}</p>
+            <p className="visit-sub">₹{stats.unpaidAmount} due</p>
           </div>
           <div style={{ background: '#fef3c7', padding: '16px', borderRadius: '8px', border: '1px solid #fcd34d' }}>
             <p style={{ fontSize: '12px', color: '#92400e', fontWeight: '600', marginBottom: '4px' }}>Revenue (Paid)</p>
-            <p style={{ fontSize: '24px', fontWeight: 'bold', color: '#b45309' }}>₹{totalRevenue}</p>
+            <p style={{ fontSize: '24px', fontWeight: 'bold', color: '#b45309' }}>₹{stats.paidAmount}</p>
           </div>
         </div>
       )}
@@ -328,7 +387,7 @@ export default function Billing() {
             <div className="search-wrap">
               <input
                 className="search-input"
-                placeholder="Search by invoice number or patient name..."
+                placeholder="Search by invoice no, patient, mobile or visit no..."
                 value={search}
                 onChange={handleSearch}
               />
@@ -379,12 +438,20 @@ export default function Billing() {
                     <span className={`badge ${inv.status === 'Paid' ? 'badge-green' : inv.status === 'Pending' ? 'badge-yellow' : inv.status === 'Overdue' ? 'badge-red' : inv.status === 'Cancelled' ? 'badge-gray' : 'badge-orange'}`}>
                       {inv.status}
                     </span>
-                    {inv.paymentMode && <div className="visit-sub">{inv.paymentMode}</div>}
+                    {inv.paymentMode && <div className="visit-sub">{inv.paymentMode}{inv.paidByName ? ` · ${inv.paidByName}` : ''}</div>}
+                    {inv.discount > 0 && inv.discountReason && <div className="visit-sub">Discount: {inv.discountReason}</div>}
+                    {inv.status === 'Cancelled' && inv.cancelReason && <div className="visit-sub">{inv.cancelReason}</div>}
                   </td>
                   <td>{formatDate(inv.createdAt)}</td>
                   <td className="action-cell">
                     {inv.status !== 'Paid' && inv.status !== 'Cancelled' && (
                       <button className="btn btn-sm btn-primary" onClick={() => setPaying(inv)}>Mark Paid</button>
+                    )}
+                    {isAdmin && inv.status !== 'Paid' && inv.status !== 'Cancelled' && (
+                      <>
+                        <button className="btn btn-sm btn-outline" onClick={() => setAdjust({ invoice: inv, type: 'discount' })}>Discount</button>
+                        <button className="btn btn-sm btn-danger-outline" onClick={() => setAdjust({ invoice: inv, type: 'cancel' })}>Cancel</button>
+                      </>
                     )}
                     <button className="btn btn-sm btn-outline" onClick={() => printPdf(inv)}>Print</button>
                   </td>
@@ -410,6 +477,10 @@ export default function Billing() {
                 ))}
               </div>
             </HmsModal>
+          )}
+
+          {adjust && (
+            <AdjustModal {...adjust} onClose={() => setAdjust(null)} onDone={() => { setAdjust(null); load(search, page, filterStatus); }} />
           )}
 
           <Pagination page={page} pages={pages} total={total} onPageChange={(p) => load(search, p, filterStatus)} />

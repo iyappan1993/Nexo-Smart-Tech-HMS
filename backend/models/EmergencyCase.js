@@ -12,11 +12,15 @@ const noteSchema = new mongoose.Schema({
   at: { type: Date, default: Date.now }
 });
 
+const labResultSchema = require('./schemas/labResult');
+
 const chargeSchema = new mongoose.Schema({
   description: { type: String, required: true, trim: true, maxlength: 120 },
   amount: { type: Number, required: true, min: [0, 'Amount cannot be negative'] },
   byName: { type: String, default: '' },
   labTest: { type: mongoose.Schema.Types.ObjectId, ref: 'LabTest' }, // set when the charge is an ordered lab test
+  result: { type: labResultSchema, default: undefined },
+  sale: { type: mongoose.Schema.Types.ObjectId, ref: 'PharmacySale' }, // set when the charge is for dispensed medicines
   invoice: { type: mongoose.Schema.Types.ObjectId, ref: 'Invoice' }, // set when billed on its own, ahead of the case bill
   at: { type: Date, default: Date.now }
 });
@@ -43,6 +47,12 @@ const emergencyCaseSchema = new mongoose.Schema({
   charges: [chargeSchema],
   prescriptions: [prescriptionSchema],
   disposition: { type: String, default: '', trim: true, maxlength: [500, 'Disposition notes cannot exceed 500 characters'] },
+  // Filled in from the Discharge Summary module once the case is closed
+  advice: { type: String, default: '', trim: true, maxlength: [1000, 'Advice cannot exceed 1000 characters'] },
+  followUpDate: { type: String, default: '' },
+  followUpNotes: { type: String, default: '', trim: true, maxlength: 500 },
+  summaryEditedByName: { type: String, default: '' },
+  summaryEditedAt: { type: Date },
   invoice: { type: mongoose.Schema.Types.ObjectId, ref: 'Invoice', default: null },
   arrivedAt: { type: Date, default: Date.now },
   treatmentStartedAt: { type: Date },

@@ -10,6 +10,7 @@ import Pagination from '../components/Pagination';
 import { getPageSize } from '../utils/pagination';
 import { EditButton, DeleteButton } from '../components/ActionIcons';
 import Breadcrumb from '../components/Breadcrumb';
+import DischargeModal from '../components/DischargeModal';
 
 const BED_PAGE_SIZE = 12; // bed cards sit in a grid, so a page holds a full set of rows
 
@@ -148,11 +149,6 @@ export default function Beds() {
   const admit = (e) => {
     e.preventDefault();
     submit(() => api.post(`/beds/${modal.bed.id}/admit`, admitForm), 'Patient admitted successfully');
-  };
-
-  const discharge = (e) => {
-    e.preventDefault();
-    submit(() => api.post(`/beds/${modal.bed.id}/discharge`, { notes }), 'Patient discharged');
   };
 
   const transfer = (e) => {
@@ -428,18 +424,13 @@ export default function Beds() {
       )}
 
       {modal?.type === 'discharge' && (
-        <Modal title={`Discharge - Bed ${modal.bed.bedNumber}`} onClose={closeModal}>
-          <form onSubmit={discharge} className="bed-form">
-            {error && <div className="alert-error">{error}</div>}
-            <p style={{ margin: 0, fontSize: 14 }}>Discharge <strong>{modal.bed.admission?.patientName}</strong> and free this bed?</p>
-            <label>Discharge notes</label>
-            <input maxLength={500} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Optional" />
-            <div className="bed-form-actions">
-              <button className="btn btn-danger-outline" type="submit" disabled={saving}>{saving ? 'Discharging...' : 'Discharge'}</button>
-              <button className="btn btn-outline" type="button" onClick={closeModal}>Cancel</button>
-            </div>
-          </form>
-        </Modal>
+        <DischargeModal
+          bedId={modal.bed.id}
+          bedNumber={modal.bed.bedNumber}
+          patientName={modal.bed.admission?.patientName}
+          onClose={closeModal}
+          onDone={() => { closeModal(); refresh(); }}
+        />
       )}
 
       {modal?.type === 'transfer' && (

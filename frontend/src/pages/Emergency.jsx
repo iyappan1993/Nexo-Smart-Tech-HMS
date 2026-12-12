@@ -8,6 +8,9 @@ import PatientSelect from '../components/PatientSelect';
 import StatCards from '../components/StatCards';
 import AdmitModal from '../components/AdmitModal';
 import PrescriptionSection from '../components/PrescriptionSection';
+import AllergyBanner from '../components/AllergyBanner';
+import RecordLabResults from '../components/RecordLabResults';
+import { isMedicineCharge, useUnsavedMedicines } from '../utils/medicines';
 import Breadcrumb from '../components/Breadcrumb';
 import api from '../api/axios';
 import { useAuth } from '../context/AuthContext';
@@ -359,6 +362,8 @@ function CaseDetail({ caseId, onClose, onChanged }) {
       .catch(() => toast('Could not load the lab test list', 'error'));
   }, []);
 
+  const { unsaved, guard, remind } = useUnsavedMedicines();
+
   if (!c || !form) return null;
 
   const isOpen = c.status === 'Waiting' || c.status === 'In Treatment';
@@ -435,17 +440,18 @@ function CaseDetail({ caseId, onClose, onChanged }) {
 
   const total = c.charges.reduce((sum, ch) => sum + ch.amount, 0);
 
+  const close = () => guard(onClose);
   const footer = (
     <>
-      <button className="btn btn-outline" onClick={onClose}>Close</button>
-      {canEdit && <button className="btn btn-outline" disabled={busy} onClick={() => save()}>Save</button>}
+      <button className="btn btn-outline" onClick={close}>Close</button>
+      {canEdit && <button className="btn btn-outline" disabled={busy} onClick={async () => { if (await save()) remind(); }}>Save</button>}
       {isOpen && c.status === 'Waiting' && isClinician && (
         <button className="btn btn-primary" disabled={busy} onClick={startTreatment}>Start Treatment</button>
       )}
       {isOpen && isClinician && (
         <>
-          <button className="btn btn-outline" disabled={busy} onClick={askAdmit}>Admit to IPD</button>
-          <button className="btn btn-primary" disabled={busy} onClick={() => setClosing(true)}>Close Case</button>
+          <button className="btn btn-outline" disabled={busy} onClick={() => guard(askAdmit)}>Admit to IPD</button>
+          <button className="btn btn-primary" disabled={busy} onClick={() => guard(() => setClosing(true))}>Close Case</button>
         </>
       )}
     </>
@@ -457,7 +463,7 @@ function CaseDetail({ caseId, onClose, onChanged }) {
         drawer
         title={`Emergency · ${c.caseNo}`}
         badge={<span className={STATUS_BADGE[c.status]}>{c.status}</span>}
-        onClose={onClose}
+        onClose={close}
         footer={footer}
       >
         <div className="appt-detail-body" style={{ padding: 0 }}>
@@ -535,7 +541,7 @@ function CaseDetail({ caseId, onClose, onChanged }) {
               <div className="visit-section-body hms-form">
                 {c.notes.length === 0 && <div className="visit-empty">No notes yet</div>}
                 {[...c.notes].reverse().map((n) => (
-                  <div className="visit-note" key={n._id}>
+                  <div className="visit-note" key={n.id}>
                     <div className="visit-note-head">
                       <span className={n.kind === 'Doctor' ? 'badge badge-blue' : 'badge badge-green'}>{n.kind}</span>
                       <span>{n.byName} · {formatDateTime(n.at)}</span>
@@ -569,7 +575,16 @@ function CaseDetail({ caseId, onClose, onChanged }) {
               </div>
             )}
 
-            <PrescriptionSection items={c.prescriptions} baseUrl={`/emergency/${c.id}`} canPrescribe={isOpen && isClinician} busy={busy} run={run} />
+            <AllergyBanner patientId={c.patientId} />
+
+            {c.charges.some((ch) => ch.labTest) && (
+              <div className="appt-detail-section">
+                <div className="appt-detail-section-header">Lab Results</div>
+                <div className="visit-section-body hms-form"><RecordLabResults recordId={c.id} refreshKey={c.charges.length} /></div>
+              </div>
+            )}
+
+            <PrescriptionSection items={c.prescriptions} baseUrl={`/emergency/${c.id}`} canPrescribe={isOpen && isClinician} canReturn={isClinician} busy={busy} run={run} unsaved={unsaved} />
 
             <div className="appt-detail-section">
               <div className="appt-detail-section-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -581,13 +596,14 @@ function CaseDetail({ caseId, onClose, onChanged }) {
                   <thead><tr><th>Description</th><th style={{ width: 110 }}>Amount</th>{isOpen && canBill && <th style={{ width: 90 }} />}</tr></thead>
                   <tbody>
                     {c.charges.map((ch) => (
-                      <tr key={ch._id}>
+                      <tr key={ch.id}>
                         <td>
                           {ch.description}
                           {ch.invoice && <div className="visit-sub">{ch.invoice.invoiceNo} · {ch.invoice.status}</div>}
+                          {isOpen && canBill && isMedicineCharge(ch) && <div className="visit-sub">To take it back, use Return under Medicines or in Pharmacy</div>}
                         </td>
                         <td>{'₹'}{ch.amount}</td>
-                        {isOpen && canBill && <td>{ch.invoice?.status !== 'Paid' && <button type="button" className="btn btn-danger-outline btn-sm" disabled={busy} onClick={() => run(() => api.delete(`/emergency/${c.id}/charges/${ch._id}`), 'Charge removed')}>Remove</button>}</td>}
+                        {isOpen && canBill && <td>{!isMedicineCharge(ch) && ch.invoice?.status !== 'Paid' && <button type="button" className="btn btn-danger-outline btn-sm" disabled={busy} onClick={() => run(() => api.delete(`/emergency/${c.id}/charges/${ch.id}`), 'Charge removed')}>Remove</button>}</td>}
                       </tr>
                     ))}
                     {c.charges.length === 0 && <tr><td colSpan="3" className="empty-row">No charges added</td></tr>}
