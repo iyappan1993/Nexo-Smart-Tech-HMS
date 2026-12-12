@@ -10,6 +10,7 @@ const { findAllergyConflicts } = require('./allergies');
 
 const OPEN_STATUSES = ['Registered', 'In Consultation', 'Admitted'];
 const OPEN_CASE_STATUSES = ['Waiting', 'In Treatment'];
+const PAYMENT_MODES = ['Cash', 'Card', 'UPI'];
 
 // A problem the user can fix (not enough stock, wrong patient, ...). `status` is the HTTP status to answer with.
 class SaleError extends Error {
@@ -57,6 +58,7 @@ async function createSale(body, user) {
       if (!visit) throw new SaleError(404, 'Visit not found');
       if (!OPEN_STATUSES.includes(visit.status)) throw new SaleError(400, `Visit ${visit.visitNo} is already ${visit.status.toLowerCase()}`);
       patient = await Patient.findById(visit.patient);
+      if (patientId && String(visit.patient) !== String(patientId)) throw new SaleError(400, `Visit ${visit.visitNo} belongs to another patient`);
     } else if (patientId) {
       if (!isValidId(patientId)) throw new SaleError(400, 'Invalid patient');
       patient = await Patient.findById(patientId);
@@ -71,6 +73,7 @@ async function createSale(body, user) {
     const isER = body.prescription?.type === 'ER';
     const Source = isER ? EmergencyCase : Visit;
     const prescriptionIds = (Array.isArray(body.prescription?.ids) ? body.prescription.ids : []).filter(isValidId).map(String);
+    let given = []; // which row of this sale fills each prescription line
     if (prescriptionIds.length) {
       const source = isValidId(prescriptionVisitId) ? await Source.findById(prescriptionVisitId) : null;
       // An unregistered emergency patient is sold to by name, so both sides have no patient.
@@ -80,6 +83,14 @@ async function createSale(body, user) {
       if (prescriptionIds.some((id) => !source.prescriptions.id(id) || source.prescriptions.id(id).sale)) {
         throw new SaleError(400, 'This prescription has already been dispensed or removed');
       }
+      if (source.status === 'Cancelled') throw new SaleError(400, 'This visit was cancelled, so its prescription cannot be dispensed');
+      given = prescriptionIds.map((id) => {
+        const line = source.prescriptions.id(id);
+        const named = rawItems.find((i) => String(i.prescriptionId) === id);
+        const row = named || rawItems.find((i) => !i.prescriptionId && String(i.medicineId) === String(line.medicine));
+        if (!row) throw new SaleError(400, `No medicine was entered for ${line.name}`);
+        return { id, medicineId: String(row.medicineId), quantity: named ? Number(row.quantity) : Math.min(line.quantity, Number(row.quantity)) };
+      });
       visit = !isER && source.type === 'IPD' && OPEN_STATUSES.includes(source.status) ? source : null;
       erCase = isER && OPEN_CASE_STATUSES.includes(source.status) ? source : null;
     }
@@ -91,6 +102,10 @@ async function createSale(body, user) {
       throw new SaleError(409, `${patient.name} has a recorded allergy that matches ${list}.`, 'ALLERGY');
     }
     const allergyNote = conflicts.length ? `Allergy warning (${conflicts.map((c) => c.allergy).join(', ')}) confirmed by ${userName(user)}` : '';
+
+    const walkIn = !visit && !erCase && !patient;
+    const paymentMode = walkIn ? body.paymentMode || 'Cash' : undefined;
+    if (walkIn && !PAYMENT_MODES.includes(paymentMode)) throw new SaleError(400, 'Select the payment type: Cash, Card or UPI');
 
     const today = todayStr();
     const items = [];
@@ -131,15 +146,22 @@ async function createSale(body, user) {
       items,
       total,
       billing,
+      paymentMode,
       notes: [notes, allergyNote].filter(Boolean).join(' · '),
       dispensedByName: userName(user)
     });
 
-    if (prescriptionIds.length) {
+    for (const line of given) {
       await Source.updateOne(
-        { _id: prescriptionVisitId },
-        { $set: { 'prescriptions.$[item].sale': sale._id } },
-        { arrayFilters: [{ 'item._id': { $in: prescriptionIds } }] }
+        { _id: prescriptionVisitId, 'prescriptions._id': line.id },
+        {
+          $set: {
+            'prescriptions.$.sale': sale._id,
+            'prescriptions.$.dispensedMedicine': line.medicineId,
+            'prescriptions.$.dispensedName': items.find((i) => String(i.medicine) === line.medicineId)?.name,
+            'prescriptions.$.dispensedQuantity': line.quantity
+          }
+        }
       ).catch((err) => console.error('[Pharmacy] could not mark prescription:', err.message));
     }
 
@@ -182,7 +204,7 @@ async function returnSaleLine(saleId, medicineId, user) {
   if (!line) throw new SaleError(404, 'Medicine not found on this sale');
   const alreadyReturned = new SaleError(400, 'This medicine has already been returned');
   if (line.returned) throw alreadyReturned;
-  if (sale.billing === 'Cash') throw new SaleError(400, 'This was paid in cash at the counter, so it cannot be returned here');
+  if (sale.billing === 'Cash') throw new SaleError(400, 'This was paid at the counter, so it cannot be returned here');
 
   const paid = (invoice) => new SaleError(400, `${invoice.invoiceNo} is already paid, so this medicine cannot be returned here`);
   const closed = new SaleError(400, 'This visit or case is closed and its bill has been made, so the medicine cannot be returned here');
@@ -225,7 +247,10 @@ async function returnSaleLine(saleId, medicineId, user) {
         if (left) {
           const at = invoice.items.findIndex((i) => i.description === `${line.name} x ${line.quantity}` && i.amount === line.amount);
           if (at < 0) break;
-          change = { items: invoice.items.filter((_, i) => i !== at), subtotal: invoice.subtotal - line.amount, total: Math.max(0, invoice.total - line.amount) };
+          const subtotal = invoice.subtotal - line.amount;
+          const gross = subtotal + (invoice.tax || 0);
+          const discount = Math.min(invoice.discount || 0, gross); // a discount never exceeds what is left
+          change = { items: invoice.items.filter((_, i) => i !== at), subtotal, discount, total: gross - discount };
         }
         const result = await Invoice.updateOne({ _id: invoice._id, status: { $ne: 'Paid' }, total: invoice.total }, change);
         done = result.matchedCount > 0;
@@ -252,12 +277,16 @@ async function returnSaleLine(saleId, medicineId, user) {
   }
 
   await Medicine.updateOne({ _id: line.medicine }, { $inc: { stock: line.quantity } });
+  // Matched on what was handed over; older records only have what was ordered.
+  const handedOver = [{ 'item.dispensedMedicine': line.medicine }, { 'item.dispensedMedicine': null, 'item.medicine': line.medicine }];
   for (const Model of [Visit, EmergencyCase]) {
-    await Model.updateMany(
-      { 'prescriptions.sale': sale._id },
-      { $set: { 'prescriptions.$[item].returnedAt': new Date(), 'prescriptions.$[item].returnedByName': userName(user) } },
-      { arrayFilters: [{ 'item.sale': sale._id, 'item.medicine': line.medicine }] }
-    );
+    for (const match of handedOver) {
+      await Model.updateMany(
+        { 'prescriptions.sale': sale._id },
+        { $set: { 'prescriptions.$[item].returnedAt': new Date(), 'prescriptions.$[item].returnedByName': userName(user) } },
+        { arrayFilters: [{ 'item.sale': sale._id, ...match }] }
+      );
+    }
   }
   return { name: line.name, quantity: line.quantity };
 }

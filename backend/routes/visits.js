@@ -11,11 +11,15 @@ const PharmacySale = require('../models/PharmacySale');
 const { auth, requireRole } = require('../middleware/auth');
 const { mongooseErrorResponse } = require('../utils/mongooseError');
 const { createInvoice } = require('../utils/clinical');
+const { oneAtATime } = require('../utils/oneAtATime');
 const { DEFAULT_PAGE_SIZE } = require('../config/pagination');
 const { todayStr, userName, createVisit, nextToken, invoiceVisit } = require('../utils/visits');
 
 const router = express.Router();
 router.use(auth);
+// Completing, cancelling, charging and prescribing on one visit never overlap.
+router.post('/:id/:action', oneAtATime());
+router.delete('/:id/:list/:itemId', oneAtATime());
 
 const FRONT_DESK = ['admin', 'receptionist', 'nurse']; // check-in
 const CLINICAL = ['admin', 'doctor']; // consult, complete, doctor notes
@@ -294,7 +298,7 @@ router.post('/:id/cancel', requireRole('admin', 'receptionist', 'doctor'), async
     // Dispensed medicines must come back, or be paid for, before the visit can be dropped.
     const dispensed = visit.prescriptions.filter((p) => p.sale && !p.returnedAt).map((p) => p.sale);
     const sales = dispensed.length ? await PharmacySale.find({ _id: { $in: dispensed } }).populate('invoice', 'status') : [];
-    if (sales.some((s) => s.invoice?.status !== 'Paid')) {
+    if (sales.some((s) => s.invoice?.status !== 'Paid') || visit.charges.some(isMedicineCharge)) {
       return res.status(400).json({ message: 'Medicines were dispensed on this visit. Return them, or collect payment in Billing, before cancelling' });
     }
     visit.status = 'Cancelled';

@@ -40,6 +40,7 @@ The connection string lives in `backend/.env` as `MONGO_URI`. The database and c
 cd backend
 npm install
 npm run seed    # clears & loads demo data + demo users into MongoDB
+npm run seed:master-data   # adds the language, state and country lists (safe to re-run)
 npm run dev      # starts API on http://localhost:5000
 ```
 

@@ -1,9 +1,9 @@
-import useMasterData from '../hooks/useMasterData';
+import { useMasterDataState } from '../hooks/useMasterData';
 
 // Renders the master-data language list as checkboxes; value/onChange work
 // with the same comma-separated string the backend stores (e.g. "Tamil, English").
 export default function LanguagesSelect({ value, onChange }) {
-  const languages = useMasterData('languages');
+  const { items: languages, loading, failed } = useMasterDataState('languages');
   const selected = (value || '').split(',').map((s) => s.trim()).filter(Boolean);
 
   const toggle = (lang) => {
@@ -19,7 +19,11 @@ export default function LanguagesSelect({ value, onChange }) {
           {lang}
         </label>
       ))}
-      {languages.length === 0 && <span style={{ fontSize: 12, color: '#9ca3af' }}>Loading languages...</span>}
+      {languages.length === 0 && (
+        <span style={{ fontSize: 12, color: '#9ca3af' }}>
+          {loading ? 'Loading languages...' : failed ? 'Could not load languages. Reload the page to try again.' : 'No languages are set up yet.'}
+        </span>
+      )}
     </div>
   );
 }

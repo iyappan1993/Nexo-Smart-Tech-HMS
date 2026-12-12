@@ -15,14 +15,17 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { getPageSize } from '../utils/pagination';
 import { formatDateTime } from '../utils/date';
+import { printPdf } from '../utils/printPdf';
 
 const BILLING_BADGE = { Visit: 'badge badge-blue', Emergency: 'badge badge-blue', Invoice: 'badge badge-yellow', Cash: 'badge badge-green' };
-const BILLING_LABEL = { Visit: 'Billed to visit', Emergency: 'Added to emergency bill', Invoice: 'Invoice raised', Cash: 'Cash sale' };
+const BILLING_LABEL = { Visit: 'Billed to visit', Emergency: 'Added to emergency bill', Invoice: 'Invoice raised', Cash: 'Walk-in sale' };
+const PAYMENT_MODES = ['Cash', 'Card', 'UPI'];
 const TABS = [
   { label: 'All', billing: '' },
   { label: 'Visit', billing: 'Visit' },
   { label: 'Invoice', billing: 'Invoice' },
-  { label: 'Cash', billing: 'Cash' }
+  { label: 'Emergency', billing: 'Emergency' },
+  { label: 'Walk-in', billing: 'Cash' }
 ];
 
 // `prescription` (from a doctor's visit) pre-fills the patient and medicines.
@@ -41,6 +44,7 @@ function SaleModal({ prescription, onClose, onDone }) {
     ? prescription.items.map((i) => ({ medicineId: i.medicineId, quantity: i.quantity, prescribed: i }))
     : [{ medicineId: '', quantity: 1 }]);
   const [notes, setNotes] = useState('');
+  const [paymentMode, setPaymentMode] = useState('Cash');
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
 
@@ -74,6 +78,8 @@ function SaleModal({ prescription, onClose, onDone }) {
   });
   const total = lines.reduce((sum, l) => sum + l.amount, 0);
   const hasError = lines.some((l) => l.tooMany);
+  // Paid at the counter. An open emergency case takes the medicines on its own bill instead.
+  const paidHere = mode === 'walkin' && !(prescription && prescription.open);
 
   const setRow = (i, patch) => setRows(rows.map((r, idx) => (idx === i ? { ...r, ...patch } : r)));
 
@@ -83,11 +89,12 @@ function SaleModal({ prescription, onClose, onDone }) {
     setError('');
     try {
       const body = {
-        items: rows.map((r) => ({ medicineId: r.medicineId, quantity: Number(r.quantity) })),
+        items: rows.map((r) => ({ medicineId: r.medicineId, quantity: Number(r.quantity), ...(r.prescribed ? { prescriptionId: r.prescribed.id } : {}) })),
         notes,
         ...(prescription ? { prescription: { visitId: prescription.visitId, type: prescription.type, ids: rows.filter((r) => r.prescribed).map((r) => r.prescribed.id) } } : {}),
         // For a prescription the server decides the billing from the visit.
-        ...(mode === 'patient' ? { patientId, ...(visitId && !prescription ? { visitId } : {}) } : { customerName })
+        ...(mode === 'patient' ? { patientId, ...(visitId && !prescription ? { visitId } : {}) } : { customerName }),
+        ...(paidHere ? { paymentMode } : {})
       };
       const res = await postWithAllergyCheck(confirm, '/pharmacy/sales', body, 'Dispense anyway');
       if (res.data.warning) toast(res.data.warning, 'error');
@@ -110,7 +117,7 @@ function SaleModal({ prescription, onClose, onDone }) {
         <>
           <span style={{ marginRight: 'auto', fontWeight: 700 }}>Total: {'₹'}{total}</span>
           <button className="btn btn-outline" type="button" onClick={onClose}>Cancel</button>
-          <button className="btn btn-primary" type="submit" form="sale-form" disabled={saving || hasError}>{saving ? 'Dispensing...' : prescription?.type === 'OPD' ? `Collect ₹${total} & Dispense` : 'Dispense'}</button>
+          <button className="btn btn-primary" type="submit" form="sale-form" disabled={saving || hasError}>{saving ? 'Dispensing...' : paidHere ? `Collect ₹${total} & Dispense` : 'Dispense'}</button>
         </>
       }
     >
@@ -195,9 +202,18 @@ function SaleModal({ prescription, onClose, onDone }) {
         </table>
         <button type="button" className="btn btn-outline btn-sm" style={{ marginTop: 8 }} onClick={() => setRows([...rows, { medicineId: '', quantity: 1 }])}>+ Add medicine</button>
 
+        {paidHere && (
+          <>
+            <label style={{ marginTop: 14 }}>Payment type</label>
+            <Select value={paymentMode} onChange={(e) => setPaymentMode(e.target.value)}>
+              {PAYMENT_MODES.map((m) => <option key={m}>{m}</option>)}
+            </Select>
+          </>
+        )}
+
         <label style={{ marginTop: 14 }}>Notes</label>
         <input maxLength={300} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Optional (e.g. prescribing doctor, instructions)" />
-        {mode === 'walkin' && !prescription && <p className="hms-hint" style={{ marginTop: 10 }}>Walk-in cash sales are collected at the counter and do not create an invoice.</p>}
+        {mode === 'walkin' && !prescription && <p className="hms-hint" style={{ marginTop: 10 }}>Walk-in sales are collected at the counter. Open the sale afterwards to print a receipt.</p>}
       </form>
     </HmsModal>
   );
@@ -213,7 +229,9 @@ function SaleDetail({ saleId, onClose, onChanged }) {
   useEffect(() => { load(); }, [saleId]);
   if (!sale) return null;
 
-  // Cash and already-paid sales need a refund, which the app doesn't do.
+  const receipt = () => printPdf(`/pharmacy/sales/${saleId}/receipt`).catch(() => toast('Could not print the receipt', 'error'));
+
+  // Walk-in and already-paid sales need a refund, which the app doesn't do.
   const canReturn = ['admin', 'receptionist'].includes(user?.role) && sale.billing !== 'Cash' && sale.invoiceStatus !== 'Paid';
   const takeBack = async (item) => {
     if (!(await confirm({
@@ -240,12 +258,18 @@ function SaleDetail({ saleId, onClose, onChanged }) {
       title={`Sale ${sale.saleNo}`}
       badge={<span className={BILLING_BADGE[sale.billing]}>{BILLING_LABEL[sale.billing]}</span>}
       onClose={onClose}
-      footer={<button className="btn btn-outline" onClick={onClose}>Close</button>}
+      footer={
+        <>
+          <button className="btn btn-outline" onClick={onClose}>Close</button>
+          {sale.billing === 'Cash' && ['admin', 'receptionist'].includes(user?.role) && <button className="btn btn-primary" onClick={receipt}>Print receipt</button>}
+        </>
+      }
     >
       <div className="hms-form">
         <div className="hms-grid">
           <div><label>Customer</label><div className="detail-field-value">{sale.patientName}{sale.patientCode ? ` (${sale.patientCode})` : ''}</div></div>
           <div><label>Dispensed</label><div className="detail-field-value">{formatDateTime(sale.createdAt)}{sale.dispensedByName ? ` · ${sale.dispensedByName}` : ''}</div></div>
+          {sale.billing === 'Cash' && <div><label>Paid by</label><div className="detail-field-value">{sale.paymentMode || 'Cash'}</div></div>}
           {sale.visitNo && <div><label>Visit</label><div className="detail-field-value">{sale.visitNo}</div></div>}
           {sale.invoiceNo && <div><label>Invoice</label><div className="detail-field-value">{sale.invoiceNo} · {sale.invoiceStatus}</div></div>}
         </div>
@@ -325,7 +349,7 @@ export default function Pharmacy() {
 
   const cards = [
     { label: "Today's Sales", value: summary.salesToday ?? 0, color: '#2a78d6', icon: '\u{1F9FE}' },
-    { label: "Today's Revenue", value: `₹${summary.revenueToday ?? 0}`, color: '#16a34a', icon: '\u{1F4B0}' },
+    { label: "Today's Sales Value", value: `₹${summary.revenueToday ?? 0}`, color: '#16a34a', icon: '\u{1F4B0}' },
     { label: 'Low / Out of Stock', value: (stock.low ?? 0) + (stock.out ?? 0), color: '#ca8a04', icon: '\u{26A0}\u{FE0F}' },
     { label: 'Expired Batches', value: stock.expired ?? 0, color: '#dc2626', icon: '\u{1F5D1}\u{FE0F}' }
   ];
@@ -389,6 +413,7 @@ export default function Pharmacy() {
                     ? v.items.map((i) => (
                       <div key={i.id}>
                         <span className={i.returned ? 'badge badge-yellow' : 'badge badge-green'}>{i.returned ? 'Returned' : 'Dispensed'}</span>
+                        {i.givenQuantity && (i.givenQuantity !== i.quantity || i.givenName !== i.name) && <div className="visit-sub">Given: {i.givenName} × {i.givenQuantity}</div>}
                         <div className="visit-sub">{i.saleNo} · {i.billing === 'Visit' ? 'Added to IPD bill' : i.billing === 'Emergency' ? 'Added to emergency bill' : `${i.invoiceNo} ${i.invoiceStatus}`}</div>
                       </div>
                     ))
@@ -427,7 +452,7 @@ export default function Pharmacy() {
                 <td>{s.patientName}<div className="visit-sub">{s.patientCode}</div></td>
                 <td>{s.items.length}</td>
                 <td>{'₹'}{s.total}</td>
-                <td><span className={BILLING_BADGE[s.billing]}>{BILLING_LABEL[s.billing]}</span></td>
+                <td><span className={BILLING_BADGE[s.billing]}>{BILLING_LABEL[s.billing]}</span>{s.billing === 'Cash' && <div className="visit-sub">{s.paymentMode || 'Cash'}</div>}</td>
                 <td>{formatDateTime(s.createdAt)}</td>
                 <td className="action-cell"><button className="btn btn-sm btn-outline" onClick={() => setOpenId(s.id)}>View</button></td>
               </tr>

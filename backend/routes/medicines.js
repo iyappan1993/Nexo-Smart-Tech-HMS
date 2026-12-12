@@ -119,10 +119,18 @@ router.put('/:id', requireRole(...MANAGE), async (req, res, next) => {
     if (!isValidId(req.params.id)) return res.status(404).json({ message: 'Medicine not found' });
     const medicine = await Medicine.findById(req.params.id);
     if (!medicine) return res.status(404).json({ message: 'Medicine not found' });
-    medicine.set(pickFields(req.body));
+    const data = pickFields(req.body);
+    // A stock correction carries the figure the form was opened with, so it can't undo a sale made meanwhile.
+    const changed = 'Stock changed while you were editing. Close the form, check the figure and try again.';
+    if (data.stock !== undefined && req.body.stockWas !== undefined) {
+      if (Number(req.body.stockWas) !== medicine.stock) return res.status(409).json({ message: changed });
+      medicine.$where = { stock: medicine.stock };
+    }
+    medicine.set(data);
     await medicine.save();
     res.json(view(medicine));
   } catch (err) {
+    if (err.name === 'DocumentNotFoundError') return res.status(409).json({ message: 'Stock changed just now. Please try again.' });
     sendError(err, res, next);
   }
 });
@@ -133,6 +141,10 @@ router.post('/:id/restock', requireRole(...MANAGE), async (req, res, next) => {
     if (!isValidId(req.params.id)) return res.status(404).json({ message: 'Medicine not found' });
     const quantity = Number(req.body.quantity);
     if (!Number.isInteger(quantity) || quantity <= 0) return res.status(400).json({ message: 'Quantity must be a whole number greater than zero' });
+    const current = await Medicine.findById(req.params.id);
+    if (current?.expiryDate && current.expiryDate < todayStr()) {
+      return res.status(400).json({ message: 'This batch has expired. Add the new stock as a new medicine batch.' });
+    }
     const medicine = await Medicine.findOneAndUpdate({ _id: req.params.id, isDeleted: { $ne: true } }, { $inc: { stock: quantity } }, { new: true });
     if (!medicine) return res.status(404).json({ message: 'Medicine not found' });
     res.json(view(medicine));

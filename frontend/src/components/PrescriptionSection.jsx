@@ -79,7 +79,7 @@ export default function PrescriptionSection({ items = [], baseUrl, canPrescribe,
       confirmText: 'Return',
       focusCancel: true
     }))) return;
-    run(() => api.post(`/pharmacy/sales/${item.sale}/return`, { medicineId: item.medicine }), 'Medicine returned to stock');
+    run(() => api.post(`/pharmacy/sales/${item.sale}/return`, { medicineId: item.dispensedMedicine || item.medicine }), 'Medicine returned to stock');
   };
   const remove = (item) => run(() => api.delete(`${baseUrl}/prescriptions/${item.id}`), 'Medicine removed');
 
@@ -99,6 +99,9 @@ export default function PrescriptionSection({ items = [], baseUrl, canPrescribe,
               {canPrescribe && !item.sale && <button type="button" className="btn btn-danger-outline btn-sm" disabled={busy} onClick={() => remove(item)}>Remove</button>}
               {canReturn && item.sale && !item.returnedAt && <button type="button" className="btn btn-outline btn-sm" disabled={busy} onClick={() => takeBack(item)}>Return</button>}
             </div>
+            {item.dispensedQuantity && (item.dispensedQuantity !== item.quantity || item.dispensedName !== item.name) && (
+              <div className="visit-sub">Given: {item.dispensedName} × {item.dispensedQuantity}</div>
+            )}
           </div>
         ))}
         {canPrescribe && (

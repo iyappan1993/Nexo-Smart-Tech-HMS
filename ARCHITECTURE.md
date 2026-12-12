@@ -17,12 +17,12 @@ flowchart TB
     subgraph BE["Backend - Node.js + Express (port 5000)"]
         mw["auth / requireRole middleware"]
         subgraph R["Routes under /api"]
-            clinical["Clinical<br/>visits, beds, emergency, icu,<br/>dialysis, discharge-summaries, mch"]
+            clinical["Clinical<br/>visits, beds, emergency, icu, dialysis,<br/>lab-results, discharge-summaries, mch"]
             desk["Front desk<br/>patients, appointments, slots"]
             money["Money<br/>billing, pharmacy, medicines, lab-tests"]
             admin["Admin<br/>auth, users, doctors, nurses, attendance,<br/>dashboard, reports, notifications, master-data"]
         end
-        utils["Shared services<br/>visits, prescriptions, invoice PDF,<br/>notify, mailer, password vault"]
+        utils["Shared services<br/>visits, prescriptions, pharmacy sales,<br/>allergy check, one-at-a-time queue,<br/>invoice PDF, notify, mailer, password vault"]
         cron["Appointment reminder job<br/>node-cron, hourly"]
         models["Mongoose models<br/>with soft delete"]
         mw --> R
@@ -60,13 +60,19 @@ sequenceDiagram
     B->>A: POST /api/billing with token
     A->>A: verify token and role
     A->>D: save invoice
-    A->>A: generate invoice PDF
+    A-->>B: invoice (Unpaid)
     A->>W: send WhatsApp message
     A->>D: log notification
-    A-->>B: invoice
+    B->>A: PUT /api/billing/:id/pay
+    A->>D: mark paid, record who collected
+    A-->>B: paid invoice
+    A->>A: generate invoice PDF
+    A->>W: send the PDF link
 ```
 
 Reachable without a token: login, password reset, `/api/health` and the Twilio delivery-status webhook under `/api/notifications`.
+
+How patients and bills move through these parts is in [FLOW.md](FLOW.md).
 
 ## Folders
 
@@ -93,6 +99,6 @@ Reachable without a token: login, password reset, `/api/health` and the Twilio d
 
 ## Points to be aware of
 
-- Invoice PDFs under `/invoices/` are served without a login, and their names are sequential.
+- Invoice PDFs under `/invoices/` are served without a login (WhatsApp has to fetch them); their names carry an unguessable code.
 - `TWILIO_TRIAL_MODE` in `backend/utils/notify.js` records failed WhatsApp sends as "Sent".
 - `npm run seed` deletes existing users, patients, doctors, nurses, appointments and invoices.

@@ -13,7 +13,7 @@ const medicineSchema = new mongoose.Schema({
   batchNo: { type: String, default: '', trim: true, maxlength: [30, 'Batch number cannot exceed 30 characters'] },
   expiryDate: { type: String, default: '' }, // YYYY-MM-DD
   price: { type: Number, required: [true, 'Unit price is required'], min: [0, 'Price cannot be negative'] },
-  stock: { type: Number, default: 0, min: [0, 'Stock cannot be negative'] },
+  stock: { type: Number, default: 0, min: [0, 'Stock cannot be negative'], validate: { validator: Number.isInteger, message: 'Stock must be a whole number' } },
   reorderLevel: { type: Number, default: 10, min: [0, 'Reorder level cannot be negative'] }
 }, { timestamps: true });
 

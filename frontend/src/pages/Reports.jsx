@@ -77,10 +77,10 @@ export default function Reports() {
 
   return (
     <div className="page report-page">
-      <Breadcrumb items={[{ label: 'Reports' }]} />
+      <Breadcrumb items={[{ label: 'Reports & Analytics' }]} />
       <div className="page-header">
         <div>
-          <h1>Reports</h1>
+          <h1>Reports &amp; Analytics</h1>
           <p>Accounts, revenue, laboratory and pharmacy activity, and patient lists</p>
         </div>
         <button type="button" className="btn btn-outline" onClick={() => window.print()} disabled={!report}>Print</button>

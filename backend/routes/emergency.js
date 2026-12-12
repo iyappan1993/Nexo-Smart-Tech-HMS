@@ -10,10 +10,13 @@ const { auth, requireRole } = require('../middleware/auth');
 const { mongooseErrorResponse } = require('../utils/mongooseError');
 const { DEFAULT_PAGE_SIZE } = require('../config/pagination');
 const { cleanVitals, isValidId, escapeRegex, createNumbered, createInvoice } = require('../utils/clinical');
+const { oneAtATime } = require('../utils/oneAtATime');
 const { todayStr, userName } = require('../utils/visits');
 
 const router = express.Router();
 router.use(auth);
+router.post('/:id/:action', oneAtATime());
+router.delete('/:id/:list/:itemId', oneAtATime());
 
 const INTAKE = ['admin', 'receptionist', 'doctor', 'nurse']; // register arrivals, triage, vitals
 const CLINICAL = ['admin', 'doctor']; // treatment, disposition

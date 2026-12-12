@@ -7,6 +7,7 @@ const { mongooseErrorResponse } = require('../utils/mongooseError');
 const { DEFAULT_PAGE_SIZE } = require('../config/pagination');
 const { isValidId, escapeRegex, createNumbered, createInvoice } = require('../utils/clinical');
 const { todayStr, userName } = require('../utils/visits');
+const { oneAtATime } = require('../utils/oneAtATime');
 
 const router = express.Router();
 router.use(auth);
@@ -223,7 +224,7 @@ router.post('/:id/start', requireRole(...CLINICAL), async (req, res, next) => {
 });
 
 // POST /api/dialysis/:id/complete { postWeight, postBP, ufAchieved, complications, notes, fee }
-router.post('/:id/complete', requireRole(...CLINICAL), async (req, res, next) => {
+router.post('/:id/complete', oneAtATime(), requireRole(...CLINICAL), async (req, res, next) => {
   try {
     const s = await activeSession(req, res, ['In Progress']);
     if (!s) return;

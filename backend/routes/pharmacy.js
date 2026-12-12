@@ -10,6 +10,8 @@ const { DEFAULT_PAGE_SIZE } = require('../config/pagination');
 const { isValidId, escapeRegex, createNumbered, createInvoice } = require('../utils/clinical');
 const { todayStr, userName } = require('../utils/visits');
 const { createSale, returnSaleLine, SaleError, OPEN_STATUSES, OPEN_CASE_STATUSES } = require('../utils/pharmacySale');
+const { generateInvoicePdf } = require('../utils/invoicePdf');
+const { oneAtATime } = require('../utils/oneAtATime');
 
 const router = express.Router();
 router.use(auth);
@@ -37,6 +39,7 @@ const saleView = (s) => ({
   invoiceNo: s.invoice?.invoiceNo || '',
   invoiceStatus: s.invoice?.status || '',
   notes: s.notes,
+  paymentMode: s.paymentMode || '',
   dispensedByName: s.dispensedByName,
   createdAt: s.createdAt
 });
@@ -111,6 +114,8 @@ router.get('/prescriptions', async (req, res) => {
       saleNo: i.sale?.saleNo || '',
       billing: i.sale?.billing || '',
       returned: Boolean(i.returnedAt),
+      givenName: i.dispensedName || '',
+      givenQuantity: i.dispensedQuantity || null,
       invoiceNo: i.sale?.invoice?.invoiceNo || '',
       invoiceStatus: i.sale?.invoice?.status || ''
     }))
@@ -134,6 +139,28 @@ router.get('/sales/:id', async (req, res) => {
   res.json(saleView(sale));
 });
 
+// GET /api/pharmacy/sales/:id/receipt - walk-in sales have no invoice, so they get a receipt of their own
+router.get('/sales/:id/receipt', requireRole(...DISPENSERS), async (req, res, next) => {
+  try {
+    const sale = isValidId(req.params.id) ? await PharmacySale.findById(req.params.id) : null;
+    if (!sale || sale.billing !== 'Cash') return res.status(404).json({ message: 'Receipts are for walk-in sales' });
+    const { filePath } = await generateInvoicePdf({
+      _id: sale._id,
+      invoiceNo: sale.saleNo,
+      createdAt: sale.createdAt,
+      items: sale.items.map((i) => ({ description: i.name, quantity: i.quantity, amount: i.amount })),
+      subtotal: sale.total,
+      total: sale.total,
+      status: 'Paid',
+      paidAt: sale.createdAt,
+      paymentMode: sale.paymentMode || 'Cash'
+    }, { name: sale.customerName });
+    res.download(filePath, `${sale.saleNo}.pdf`);
+  } catch (err) {
+    sendError(err, res, next);
+  }
+});
+
 // POST /api/pharmacy/sales { patientId?, customerName?, visitId?, items: [{ medicineId, quantity }], notes? }
 // - visitId   -> added as a charge on that open visit and billed with it
 // - patientId -> a separate Unpaid invoice is raised
@@ -141,7 +168,8 @@ router.get('/sales/:id', async (req, res) => {
 // prescription: { visitId, ids } marks those visit prescriptions as dispensed by this sale, and the visit decides
 // the billing: OPD gets an unpaid invoice collected in Billing, an admitted IPD patient or an open emergency case has it added to that bill.
 // prescription.type 'ER' means visitId is an emergency case.
-router.post('/sales', requireRole(...DISPENSERS), async (req, res, next) => {
+// Sales against one visit or case queue up, so a prescription can't be dispensed twice.
+router.post('/sales', requireRole(...DISPENSERS), oneAtATime((req) => req.body.prescription?.visitId || req.body.visitId), async (req, res, next) => {
   try {
     const { sale, warning } = await createSale(req.body, req.user);
     res.status(201).json({ ...saleView(await populateSale(PharmacySale.findById(sale._id))), ...(warning ? { warning } : {}) });

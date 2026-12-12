@@ -70,12 +70,17 @@ router.get('/', async (req, res, next) => {
       if (c.labTest && inRange(c.at)) labs.push({ name: c.description.replace(/^Lab Test - /i, ''), amount: c.amount, at: c.at });
     }));
 
+    // Walk-in sales have no invoice: the money was taken at the counter.
+    const counter = pharmacy.filter((s) => s.billing === 'Cash');
     const paid = bills.filter((i) => i.status === 'Paid');
     const categories = new Map();
-    bills.forEach((i) => (i.items || []).forEach((item) => {
-      const key = category(item.description);
-      categories.set(key, (categories.get(key) || 0) + item.amount);
-    }));
+    const addCategory = (key, amount) => categories.set(key, (categories.get(key) || 0) + amount);
+    bills.forEach((i) => {
+      // Spread the discount or tax over the lines, so the categories add up to what was billed.
+      const gross = sum(i.items || [], 'amount');
+      (i.items || []).forEach((item) => addCategory(category(item.description), gross ? (item.amount * i.total) / gross : 0));
+    });
+    counter.forEach((s) => addCategory('Medicine', s.total));
 
     const months = new Map();
     const month = (at) => {
@@ -84,6 +89,7 @@ router.get('/', async (req, res, next) => {
       return months.get(key);
     };
     bills.forEach((i) => { const m = month(i.createdAt); m.billed += i.total; if (i.status === 'Paid') m.collected += i.total; });
+    counter.forEach((s) => { const m = month(s.createdAt); m.billed += s.total; m.collected += s.total; });
     labs.forEach((l) => { const m = month(l.at); m.labTests += 1; m.labAmount += l.amount; });
     pharmacy.forEach((s) => { const m = month(s.createdAt); m.pharmacySales += 1; m.pharmacyAmount += s.total; });
 
@@ -128,8 +134,8 @@ router.get('/', async (req, res, next) => {
       seen.set(key, row);
     });
 
-    const billed = sum(bills, 'total');
-    const collected = sum(paid, 'total');
+    const billed = sum(bills, 'total') + sum(counter, 'total');
+    const collected = sum(paid, 'total') + sum(counter, 'total');
     res.json({
       from,
       to,
@@ -140,14 +146,20 @@ router.get('/', async (req, res, next) => {
         pharmacySales: pharmacy.length, pharmacyAmount: sum(pharmacy, 'total'),
         patients: seen.size
       },
-      revenueByCategory: [...categories].map(([name, amount]) => ({ name, amount })).sort((a, b) => b.amount - a.amount),
+      revenueByCategory: [...categories].map(([name, amount]) => ({ name, amount: Math.round(amount * 100) / 100 })).sort((a, b) => b.amount - a.amount),
       monthly: [...months.values()].sort((a, b) => a.month.localeCompare(b.month)),
       labTests: [...tests.values()].sort((a, b) => b.count - a.count),
       medicines: [...medicines.values()].sort((a, b) => b.amount - a.amount),
-      accounts: bills.map((i) => ({
-        id: id(i), invoiceNo: i.invoiceNo, date: i.createdAt, status: i.status, total: i.total, paymentMode: i.paymentMode || '',
-        patientName: registered.get(id(i.patientId))?.name || 'Removed patient'
-      })),
+      accounts: [
+        ...bills.map((i) => ({
+          id: id(i), invoiceNo: i.invoiceNo, date: i.createdAt, status: i.status, total: i.total, paymentMode: i.paymentMode || '',
+          patientName: registered.get(id(i.patientId))?.name || 'Removed patient'
+        })),
+        ...counter.map((s) => ({
+          id: id(s), invoiceNo: s.saleNo, date: s.createdAt, status: 'Paid', total: s.total, paymentMode: s.paymentMode || 'Cash',
+          patientName: s.customerName || 'Walk-in customer'
+        }))
+      ].sort((a, b) => new Date(b.date) - new Date(a.date)),
       patients: [...seen.values()]
         .map((r) => ({ ...r, types: [...r.types].join(', '), doctors: [...r.doctors].join(', ') }))
         .sort((a, b) => b.lastVisit.localeCompare(a.lastVisit) || a.name.localeCompare(b.name))

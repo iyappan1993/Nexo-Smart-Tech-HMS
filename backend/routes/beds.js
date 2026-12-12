@@ -5,6 +5,7 @@ const Patient = require('../models/Patient');
 const Doctor = require('../models/Doctor');
 const Visit = require('../models/Visit');
 const Invoice = require('../models/Invoice');
+const { oneAtATime } = require('../utils/oneAtATime');
 const { auth, requireRole } = require('../middleware/auth');
 const { mongooseErrorResponse } = require('../utils/mongooseError');
 const { DEFAULT_PAGE_SIZE } = require('../config/pagination');
@@ -214,7 +215,7 @@ router.get('/:id/discharge-check', requireRole(...MANAGE), async (req, res, next
   }
 });
 
-router.post('/:id/discharge', requireRole(...MANAGE), async (req, res, next) => {
+router.post('/:id/discharge', oneAtATime(), requireRole(...MANAGE), async (req, res, next) => {
   try {
     const bed = await Bed.findById(req.params.id);
     if (!bed) return res.status(404).json({ message: 'Bed not found' });

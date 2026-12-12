@@ -5,6 +5,7 @@ const Nurse = require('../models/Nurse');
 const User = require('../models/User');
 const Appointment = require('../models/Appointment');
 const Invoice = require('../models/Invoice');
+const PharmacySale = require('../models/PharmacySale');
 const { auth } = require('../middleware/auth');
 
 const router = express.Router();
@@ -16,18 +17,19 @@ function isUpcoming(a) {
 }
 
 router.get('/stats', async (req, res) => {
-  const [patients, doctors, nurses, totalAdmins, appointments, invoices] = await Promise.all([
+  const [patients, doctors, nurses, totalAdmins, appointments, invoices, counterSales] = await Promise.all([
     Patient.find().sort({ createdAt: -1 }),
     Doctor.find(),
     Nurse.find(),
     User.countDocuments({ role: 'admin' }),
     Appointment.find().populate('patientId', 'name').populate('doctorId', 'name'),
-    Invoice.find()
+    Invoice.find(),
+    PharmacySale.find({ billing: 'Cash' }).select('total')
   ]);
 
   const today = new Date().toISOString().slice(0, 10);
   const todaysAppointments = appointments.filter((a) => a.date === today);
-  const revenue = invoices.filter((i) => i.status === 'Paid').reduce((s, i) => s + i.total, 0);
+  const revenue = [...invoices.filter((i) => i.status === 'Paid'), ...counterSales].reduce((s, i) => s + i.total, 0);
   const pendingRevenue = invoices.filter((i) => i.status !== 'Paid' && i.status !== 'Cancelled').reduce((s, i) => s + i.total, 0);
 
   const upcomingAppointmentsAll = appointments

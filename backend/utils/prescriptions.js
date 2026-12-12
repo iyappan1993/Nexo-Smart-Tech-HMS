@@ -55,7 +55,7 @@ async function saveAndBill(doc, items, user, isER, confirmAllergy) {
     return await createSale({
       patientId: doc.patient ? String(doc.patient) : undefined,
       customerName: doc.patient ? undefined : doc.patientName,
-      items: added.map((p) => ({ medicineId: String(p.medicine), quantity: p.quantity })),
+      items: added.map((p) => ({ medicineId: String(p.medicine), quantity: p.quantity, prescriptionId: String(p._id) })),
       confirmAllergy,
       prescription: { visitId: String(doc._id), type: isER ? 'ER' : doc.type, ids: added.map((p) => String(p._id)) }
     }, user);

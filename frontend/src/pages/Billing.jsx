@@ -10,6 +10,7 @@ import FilterDropdown from '../components/FilterDropdown';
 import { getPageSize } from '../utils/pagination';
 import Breadcrumb from '../components/Breadcrumb';
 import HmsModal from '../components/HmsModal.jsx';
+import { printPdf } from '../utils/printPdf';
 
 const emptyItem = { description: '', amount: '', quantity: 1 };
 
@@ -110,7 +111,9 @@ export default function Billing() {
   const [paying, setPaying] = useState(null); // invoice awaiting a payment type
   const [savingPayment, setSavingPayment] = useState(false);
 
+  const latest = useRef(0);
   const load = (q = search, p = page, status = filterStatus) => {
+    const request = (latest.current += 1);
     api.get('/billing', {
       params: {
         ...(q ? { search: q } : {}),
@@ -119,6 +122,7 @@ export default function Billing() {
         limit: getPageSize()
       }
     }).then((res) => {
+      if (request !== latest.current) return; // an older search answered late
       setInvoices(res.data.data || res.data);
       setPage(res.data.page || p);
       setPages(res.data.pages || 1);
@@ -129,7 +133,7 @@ export default function Billing() {
 
   useEffect(() => {
     load();
-    api.get('/patients?limit=1000').then((res) => {
+    api.get('/patients').then((res) => {
       const patientList = res.data.data || res.data;
       setPatients(Array.isArray(patientList) ? patientList : []);
     });
@@ -225,22 +229,8 @@ export default function Billing() {
     }
   };
 
-  const printPdf = async (inv) => {
-    try {
-      const response = await api.get(`/billing/${inv.id}/pdf`, { responseType: 'blob' });
-      const url = window.URL.createObjectURL(new Blob([response.data], { type: 'application/pdf' }));
-      const iframe = document.createElement('iframe');
-      iframe.style.display = 'none';
-      iframe.src = url;
-      iframe.onload = () => {
-        iframe.contentWindow.focus();
-        iframe.contentWindow.print();
-      };
-      document.body.appendChild(iframe);
-    } catch (err) {
-      toast(err.response?.data?.message || 'Failed to print invoice', 'error');
-    }
-  };
+  const printInvoice = (inv) => printPdf(`/billing/${inv.id}/pdf`)
+    .catch((err) => toast(err.response?.data?.message || 'Failed to print invoice', 'error'));
 
   const handleSearch = (e) => {
     const q = e.target.value;
@@ -323,7 +313,7 @@ export default function Billing() {
                 <tr style={{ background: '#f3f4f6', borderBottom: '1px solid #e5e7eb' }}>
                   <th style={{ padding: '8px', textAlign: 'left', fontSize: '13px', fontWeight: '600' }}>Description</th>
                   <th style={{ padding: '8px', textAlign: 'center', fontSize: '13px', fontWeight: '600', width: '80px' }}>Qty</th>
-                  <th style={{ padding: '8px', textAlign: 'right', fontSize: '13px', fontWeight: '600', width: '100px' }}>Amount</th>
+                  <th style={{ padding: '8px', textAlign: 'right', fontSize: '13px', fontWeight: '600', width: '100px' }}>Unit price</th>
                   <th style={{ padding: '8px', textAlign: 'right', fontSize: '13px', fontWeight: '600', width: '100px' }}>Total</th>
                   <th style={{ padding: '8px', textAlign: 'center', width: '40px' }}></th>
                 </tr>
@@ -453,7 +443,7 @@ export default function Billing() {
                         <button className="btn btn-sm btn-danger-outline" onClick={() => setAdjust({ invoice: inv, type: 'cancel' })}>Cancel</button>
                       </>
                     )}
-                    <button className="btn btn-sm btn-outline" onClick={() => printPdf(inv)}>Print</button>
+                    <button className="btn btn-sm btn-outline" onClick={() => printInvoice(inv)}>Print</button>
                   </td>
                 </tr>
               ))}

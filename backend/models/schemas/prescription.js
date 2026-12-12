@@ -12,6 +12,10 @@ module.exports = new mongoose.Schema({
   byName: { type: String, default: '' },
   at: { type: Date, default: Date.now },
   sale: { type: mongoose.Schema.Types.ObjectId, ref: 'PharmacySale', default: null },
+  // What was actually handed over: the pharmacy may use another batch or give fewer than ordered
+  dispensedMedicine: { type: mongoose.Schema.Types.ObjectId, ref: 'Medicine' },
+  dispensedName: { type: String },
+  dispensedQuantity: { type: Number },
   returnedAt: { type: Date }, // set when the dispensed medicine is taken back
   returnedByName: { type: String }
 });

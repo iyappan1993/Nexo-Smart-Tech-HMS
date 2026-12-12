@@ -30,6 +30,7 @@ const pharmacySaleSchema = new mongoose.Schema({
   billing: { type: String, enum: ['Visit', 'Emergency', 'Invoice', 'Cash'], required: true },
   invoice: { type: mongoose.Schema.Types.ObjectId, ref: 'Invoice', default: null },
   notes: { type: String, default: '', trim: true, maxlength: 300 },
+  paymentMode: { type: String, enum: ['Cash', 'Card', 'UPI'] }, // walk-in sales, paid at the counter
   dispensedByName: { type: String, default: '' }
 }, { timestamps: true });
 

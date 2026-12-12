@@ -151,7 +151,7 @@ router.get('/counts', async (req, res, next) => {
 // Medicines the doctor ordered and the patient kept, with how to take them.
 const prescribed = (record) => record.prescriptions
   .filter((p) => !p.returnedAt)
-  .map((p) => ({ name: p.name, quantity: p.quantity, dose: p.dose, frequency: p.frequency, days: p.days || null, instructions: p.dosage, at: p.at }));
+  .map((p) => ({ name: p.dispensedName || p.name, quantity: p.dispensedQuantity || p.quantity, dose: p.dose, frequency: p.frequency, days: p.days || null, instructions: p.dosage, at: p.at }));
 
 const investigations = (record) => record.charges
   .filter((c) => c.labTest)

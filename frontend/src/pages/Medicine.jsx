@@ -35,8 +35,12 @@ function MedicineModal({ medicine, onClose, onDone }) {
     setSaving(true);
     setError('');
     try {
-      if (medicine) await api.put(`/medicines/${medicine.id}`, form);
-      else await api.post('/medicines', form);
+      if (medicine) {
+        // Stock is sent only when corrected here, so saving a price can't undo a sale made meanwhile.
+        const { stock, ...rest } = form;
+        const corrected = String(stock) !== String(medicine.stock);
+        await api.put(`/medicines/${medicine.id}`, corrected ? { ...rest, stock, stockWas: medicine.stock } : rest);
+      } else await api.post('/medicines', form);
       toast(medicine ? 'Medicine updated' : 'Medicine added');
       onDone();
     } catch (err) {
@@ -96,8 +100,8 @@ function MedicineModal({ medicine, onClose, onDone }) {
             <input required type="number" min="0" step="0.01" value={form.price} onChange={set('price')} />
           </div>
           <div>
-            <label>Opening Stock</label>
-            <input type="number" min="0" step="1" value={form.stock} onChange={set('stock')} placeholder="0" />
+            <label>{medicine ? 'Stock (correct after a count)' : 'Opening Stock'}</label>
+            <input required={Boolean(medicine)} type="number" min="0" step="1" value={form.stock} onChange={set('stock')} placeholder="0" />
           </div>
           <div>
             <label>Reorder Level</label>
@@ -260,7 +264,7 @@ export default function Medicine() {
                 <td>{stockBadge(m)}</td>
                 {canManage && (
                   <td className="action-cell">
-                    <button className="btn btn-sm btn-outline" onClick={() => setRestock(m)}>Restock</button>
+                    {!m.expired && <button className="btn btn-sm btn-outline" onClick={() => setRestock(m)}>Restock</button>}
                     <button className="btn btn-sm btn-outline" onClick={() => setEditing(m)}>Edit</button>
                     {isAdmin && <button className="btn btn-sm btn-danger-outline" onClick={() => remove(m)}>Remove</button>}
                   </td>
