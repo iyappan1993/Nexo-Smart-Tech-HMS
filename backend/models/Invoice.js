@@ -15,7 +15,8 @@ const invoiceSchema = new mongoose.Schema({
   total: { type: Number, required: true },
   visitId: { type: mongoose.Schema.Types.ObjectId, ref: 'Visit', default: null },
   status: { type: String, enum: ['Unpaid', 'Paid', 'Pending', 'Overdue', 'Cancelled'], default: 'Unpaid' },
-  paidAt: { type: Date }
+  paidAt: { type: Date },
+  paymentMode: { type: String, enum: ['Cash', 'Card', 'UPI'] } // how a paid invoice was settled
 }, { timestamps: true });
 
 module.exports = mongoose.model('Invoice', invoiceSchema);

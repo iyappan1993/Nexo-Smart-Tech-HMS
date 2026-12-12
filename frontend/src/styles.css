@@ -1173,3 +1173,15 @@ select.na-shift { padding: 7px 28px 7px 10px; border: 1px solid #d1d5db; border-
   .ds-print { display: block; }
   .ds-block tr, .ds-sign { break-inside: avoid; }
 }
+
+/* Reports: Print shows only the report, on as many pages as it needs. */
+@media print {
+  body:has(.report-page) .sidebar,
+  body:has(.report-page) .sidebar-backdrop,
+  body:has(.report-page) .main-content > :not(.content-area),
+  .report-page .page-header .btn,
+  .report-page button.btn-sm { display: none !important; }
+  body:has(.report-page) .app-layout,
+  body:has(.report-page) .main-content,
+  body:has(.report-page) .content-area { display: block; height: auto; overflow: visible; margin: 0; padding: 0; }
+}

@@ -20,6 +20,7 @@ import ICU from './pages/ICU';
 import Dialysis from './pages/Dialysis';
 import Medicine from './pages/Medicine';
 import LabTests from './pages/LabTests';
+import Reports from './pages/Reports';
 import DischargeSummary from './pages/DischargeSummary';
 import Pharmacy from './pages/Pharmacy';
 import MotherChildHealth from './pages/MotherChildHealth';
@@ -133,6 +134,14 @@ export default function App() {
         element={
           <ProtectedRoute>
             <AppLayout><Appointments /></AppLayout>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/reports"
+        element={
+          <ProtectedRoute roles={['admin', 'receptionist']}>
+            <AppLayout><Reports /></AppLayout>
           </ProtectedRoute>
         }
       />

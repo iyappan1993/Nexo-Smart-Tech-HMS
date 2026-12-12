@@ -127,6 +127,7 @@ async function generateInvoicePdf(invoice, patient) {
             ['Invoice Date', new Date(invoice.createdAt).toLocaleDateString('en-GB')],
             ['Due Date', new Date(new Date(invoice.createdAt).getTime() + 7 * 24 * 60 * 60 * 1000).toLocaleDateString('en-GB')],
             ['Status', invoice.status.toUpperCase()],
+            ...(invoice.paymentMode ? [['Payment Type', invoice.paymentMode]] : []),
           ],
         },
       ];

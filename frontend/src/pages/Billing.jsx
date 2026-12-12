@@ -8,6 +8,7 @@ import Pagination from '../components/Pagination';
 import FilterDropdown from '../components/FilterDropdown';
 import { getPageSize } from '../utils/pagination';
 import Breadcrumb from '../components/Breadcrumb';
+import HmsModal from '../components/HmsModal.jsx';
 
 const emptyItem = { description: '', amount: '', quantity: 1 };
 
@@ -53,6 +54,8 @@ export default function Billing() {
   const [showFilters, setShowFilters] = useState(false);
   const filterBtnRef = useRef(null);
   const formRef = useRef(null);
+  const [paying, setPaying] = useState(null); // invoice awaiting a payment type
+  const [savingPayment, setSavingPayment] = useState(false);
 
   const load = (q = search, p = page, status = filterStatus) => {
     api.get('/billing', {
@@ -147,13 +150,17 @@ export default function Billing() {
     }
   };
 
-  const markPaid = async (id) => {
+  const markPaid = async (paymentMode) => {
+    setSavingPayment(true);
     try {
-      await api.put(`/billing/${id}/pay`);
+      await api.put(`/billing/${paying.id}/pay`, { paymentMode });
+      setPaying(null);
       load(search, page, filterStatus);
-      toast('Invoice marked as paid');
+      toast(`Invoice marked as paid (${paymentMode})`);
     } catch (err) {
       toast(err.response?.data?.message || 'Failed to update invoice', 'error');
+    } finally {
+      setSavingPayment(false);
     }
   };
 
@@ -372,11 +379,12 @@ export default function Billing() {
                     <span className={`badge ${inv.status === 'Paid' ? 'badge-green' : inv.status === 'Pending' ? 'badge-yellow' : inv.status === 'Overdue' ? 'badge-red' : inv.status === 'Cancelled' ? 'badge-gray' : 'badge-orange'}`}>
                       {inv.status}
                     </span>
+                    {inv.paymentMode && <div className="visit-sub">{inv.paymentMode}</div>}
                   </td>
                   <td>{formatDate(inv.createdAt)}</td>
                   <td className="action-cell">
                     {inv.status !== 'Paid' && inv.status !== 'Cancelled' && (
-                      <button className="btn btn-sm btn-primary" onClick={() => markPaid(inv.id)}>Mark Paid</button>
+                      <button className="btn btn-sm btn-primary" onClick={() => setPaying(inv)}>Mark Paid</button>
                     )}
                     <button className="btn btn-sm btn-outline" onClick={() => printPdf(inv)}>Print</button>
                   </td>
@@ -387,6 +395,22 @@ export default function Billing() {
               )}
             </tbody>
           </table>
+
+          {paying && (
+            <HmsModal
+              title={`Payment - ${paying.invoiceNo}`}
+              onClose={() => setPaying(null)}
+              footer={<button type="button" className="btn btn-outline" onClick={() => setPaying(null)}>Cancel</button>}
+            >
+              <p>{paying.patientName} · <strong>₹{paying.total.toFixed(2)}</strong></p>
+              <label>How was it paid?</label>
+              <div style={{ display: 'flex', gap: 10, marginTop: 8 }}>
+                {['Cash', 'Card', 'UPI'].map((mode) => (
+                  <button type="button" key={mode} className="btn btn-primary" disabled={savingPayment} onClick={() => markPaid(mode)}>{mode}</button>
+                ))}
+              </div>
+            </HmsModal>
+          )}
 
           <Pagination page={page} pages={pages} total={total} onPageChange={(p) => load(search, p, filterStatus)} />
         </>

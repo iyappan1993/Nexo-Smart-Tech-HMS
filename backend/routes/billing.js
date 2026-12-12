@@ -53,7 +53,8 @@ router.get('/', async (req, res) => {
     total: inv.total,
     status: inv.status,
     createdAt: inv.createdAt,
-    paidAt: inv.paidAt
+    paidAt: inv.paidAt,
+    paymentMode: inv.paymentMode || ''
   }));
 
   const pages = Math.ceil(total / parseInt(limit));
@@ -124,14 +125,20 @@ router.get('/:id/pdf', async (req, res) => {
   res.download(pdfPath, `${invoice.invoiceNo}.pdf`);
 });
 
-// PUT /api/billing/:id/pay  body: { notifyDischarge?: boolean }
+const PAYMENT_MODES = ['Cash', 'Card', 'UPI'];
+
+// PUT /api/billing/:id/pay  body: { paymentMode: 'Cash' | 'Card' | 'UPI', notifyDischarge?: boolean }
 router.put('/:id/pay', async (req, res) => {
   const invoice = await Invoice.findById(req.params.id).populate('patientId', 'name patientId primaryPhone age gender');
   if (!invoice) return res.status(404).json({ message: 'Invoice not found' });
 
   if (invoice.status === 'Cancelled') return res.status(400).json({ message: 'This invoice is cancelled' });
 
+  if (invoice.status === 'Paid') return res.status(400).json({ message: 'This invoice is already paid' });
+  if (!PAYMENT_MODES.includes(req.body.paymentMode)) return res.status(400).json({ message: 'Select the payment type: Cash, Card or UPI' });
+
   invoice.status = 'Paid';
+  invoice.paymentMode = req.body.paymentMode;
   invoice.paidAt = new Date();
   await invoice.save();
 
