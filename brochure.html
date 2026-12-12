@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Hospital Management System – Brochure</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  @page { size: A4; margin: 0; }
+  :root { --navy:#0b3a5b; --teal:#0e9f94; --light:#eef7f7; --ink:#1d2b36; --muted:#5b6b78; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { background:#d9dee2; }
+  body { font-family: "Segoe UI", Arial, sans-serif; color: var(--ink); -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .page { width: 210mm; height: 297mm; margin: 8mm auto; background:#fff; position:relative; overflow:hidden; display:flex; flex-direction:column; }
+  @media print { html, body { background:#fff; } .page { margin:0; } }
+
+  header { background: linear-gradient(135deg, var(--navy), #0f5f7a 70%, var(--teal)); color:#fff; padding: 14mm 16mm 12mm; }
+  .tag { font-size: 9pt; letter-spacing: .18em; text-transform: uppercase; opacity:.85; }
+  h1 { font-size: 27pt; line-height:1.15; margin: 4mm 0 3mm; font-weight:700; }
+  header p { font-size: 11pt; max-width: 150mm; opacity:.95; line-height:1.45; }
+
+  main { padding: 9mm 16mm 0; flex:1; }
+  h2 { font-size: 13pt; color: var(--navy); margin-bottom: 4mm; padding-bottom: 1.5mm; border-bottom: 2px solid var(--teal); display:inline-block; }
+
+  .grid { display:grid; grid-template-columns: 1fr 1fr 1fr; gap: 4mm; margin-bottom: 8mm; }
+  .card { background: var(--light); border-left: 3px solid var(--teal); border-radius: 3px; padding: 3.5mm 4mm; }
+  .card h3 { font-size: 10.5pt; color: var(--navy); margin-bottom: 1mm; }
+  .card p { font-size: 9pt; color: var(--muted); line-height:1.4; }
+
+  .two { display:grid; grid-template-columns: 1fr 1fr; gap: 10mm; margin-bottom: 8mm; }
+  ul { list-style:none; }
+  li { font-size: 9.5pt; line-height:1.4; padding-left: 5mm; position:relative; margin-bottom: 2mm; }
+  li::before { content:"✓"; position:absolute; left:0; color: var(--teal); font-weight:700; }
+
+  .stats { display:flex; gap:4mm; margin-bottom: 8mm; }
+  .stat { flex:1; background: var(--navy); color:#fff; border-radius:4px; padding: 4mm; text-align:center; }
+  .stat b { display:block; font-size: 12.5pt; color:#7ee3d9; margin-bottom:1mm; }
+  .stat span { font-size: 8.5pt; opacity:.9; }
+
+  footer { background: var(--light); padding: 8mm 16mm; display:flex; justify-content:space-between; align-items:center; gap:10mm; border-top: 3px solid var(--teal); }
+  footer h3 { font-size: 13pt; color: var(--navy); margin-bottom: 1.5mm; }
+  footer p { font-size: 9.5pt; color: var(--muted); }
+  .contact { font-size: 9.5pt; line-height:1.7; text-align:right; white-space:nowrap; }
+</style>
+</head>
+<body>
+<div class="page">
+  <header>
+    <div class="tag">Hospital Management System</div>
+    <h1>One platform to run your<br>entire hospital front desk.</h1>
+    <p>From patient registration to billing, manage every daily workflow in a single, easy-to-use system &mdash; so your team spends less time on paperwork and more time on patient care.</p>
+  </header>
+
+  <main>
+    <h2>Core Modules</h2>
+    <div class="grid">
+      <div class="card"><h3>Patient Management</h3><p>Register patients, search records instantly and keep complete patient details in one place.</p></div>
+      <div class="card"><h3>Doctor Management</h3><p>Organise doctors by department with admin-controlled add and remove access.</p></div>
+      <div class="card"><h3>Appointments</h3><p>Book, complete or cancel appointments and keep every doctor's schedule clear.</p></div>
+      <div class="card"><h3>Billing &amp; Invoicing</h3><p>Generate invoices in seconds and track payments by marking bills as paid.</p></div>
+      <div class="card"><h3>Live Dashboard</h3><p>See patients, doctors, appointments and revenue at a glance to make faster decisions.</p></div>
+      <div class="card"><h3>Slot Management</h3><p>Define doctor time slots and let staff book only open slots &mdash; no double bookings, no clashes.</p></div>
+      <div class="card"><h3>Bed Management</h3><p>Track wards and beds by status &mdash; Available, Occupied or Maintenance &mdash; and manage patient admissions and discharges.</p></div>
+      <div class="card"><h3>Notifications</h3><p>Automatic alerts and appointment reminders for patients and staff, with delivery status tracking.</p></div>
+      <div class="card"><h3>Role-Based Access</h3><p>Secure login with three roles &mdash; Admin, Doctor and Nurse &mdash; so each user sees only what they need.</p></div>
+    </div>
+
+    <div class="two">
+      <div>
+        <h2>Why Choose Us</h2>
+        <ul>
+          <li>Simple, clean interface &mdash; minimal training needed</li>
+          <li>All hospital records in one centralised database</li>
+          <li>Faster registration, booking and billing</li>
+          <li>Fewer errors than paper or spreadsheets</li>
+          <li>Customisable to your hospital's workflow</li>
+        </ul>
+      </div>
+      <div>
+        <h2>Built on Modern Technology</h2>
+        <ul>
+          <li>Web-based &mdash; works in any modern browser</li>
+          <li>React front end for a fast, responsive experience</li>
+          <li>Node.js &amp; MongoDB back end for reliable data handling</li>
+          <li>Token-based (JWT) authentication</li>
+          <li>Ready to extend with new modules as you grow</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="stats">
+      <div class="stat"><b>9 Modules</b><span>Everything in one system</span></div>
+      <div class="stat"><b>3 User Roles</b><span>Admin, Doctor &amp; Nurse</span></div>
+      <div class="stat"><b>Real-time</b><span>Dashboard insights</span></div>
+    </div>
+  </main>
+
+</div>
+</body>
+</html>
