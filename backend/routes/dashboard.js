@@ -1,0 +1,68 @@
+const express = require('express');
+const Patient = require('../models/Patient');
+const Doctor = require('../models/Doctor');
+const Nurse = require('../models/Nurse');
+const User = require('../models/User');
+const Appointment = require('../models/Appointment');
+const Invoice = require('../models/Invoice');
+const { auth } = require('../middleware/auth');
+
+const router = express.Router();
+router.use(auth);
+
+function isUpcoming(a) {
+  const scheduledAt = new Date(`${a.date}T${a.time}:00`);
+  return a.status === 'Scheduled' && !Number.isNaN(scheduledAt.getTime()) && scheduledAt.getTime() > Date.now();
+}
+
+router.get('/stats', async (req, res) => {
+  const [patients, doctors, nurses, totalAdmins, appointments, invoices] = await Promise.all([
+    Patient.find().sort({ createdAt: -1 }),
+    Doctor.find(),
+    Nurse.find(),
+    User.countDocuments({ role: 'admin' }),
+    Appointment.find().populate('patientId', 'name').populate('doctorId', 'name'),
+    Invoice.find()
+  ]);
+
+  const today = new Date().toISOString().slice(0, 10);
+  const todaysAppointments = appointments.filter((a) => a.date === today);
+  const revenue = invoices.filter((i) => i.status === 'Paid').reduce((s, i) => s + i.total, 0);
+  const pendingRevenue = invoices.filter((i) => i.status === 'Unpaid').reduce((s, i) => s + i.total, 0);
+
+  const upcomingAppointmentsAll = appointments
+    .filter(isUpcoming)
+    .sort((a, b) => `${a.date}T${a.time}`.localeCompare(`${b.date}T${b.time}`));
+
+  const historyAppointmentsCount = appointments.filter((a) => !isUpcoming(a)).length;
+
+  const upcomingAppointments = upcomingAppointmentsAll.slice(0, 5).map((a) => ({
+    id: a.id,
+    patientName: a.patientId?.name || 'Unknown',
+    doctorName: a.doctorId?.name || 'Unknown',
+    date: a.date,
+    time: a.time
+  }));
+
+  const byDepartment = new Map();
+  doctors.forEach((d) => { const name = d.department || 'Other'; byDepartment.set(name, (byDepartment.get(name) || 0) + 1); });
+
+  res.json({
+    doctorsByDepartment: [...byDepartment].map(([department, count]) => ({ department, count })).sort((a, b) => b.count - a.count),
+    totalPatients: patients.length,
+    totalDoctors: doctors.length,
+    totalNurses: nurses.length,
+    totalAdmins,
+    totalAppointments: appointments.length,
+    todaysAppointments: todaysAppointments.length,
+    completedAppointments: appointments.filter((a) => a.status === 'Completed').length,
+    upcomingAppointmentsCount: upcomingAppointmentsAll.length,
+    historyAppointmentsCount,
+    totalRevenue: revenue,
+    pendingRevenue,
+    recentPatients: patients.slice(0, 5),
+    upcomingAppointments
+  });
+});
+
+module.exports = router;

@@ -1,0 +1,99 @@
+require('dotenv').config();
+const path = require('path');
+const express = require('express');
+const cors = require('cors');
+const morgan = require('morgan');
+const connectDB = require('./config/db');
+const { startAppointmentReminderJob } = require('./jobs/appointmentReminders');
+
+const authRoutes = require('./routes/auth');
+const userRoutes = require('./routes/users');
+const patientRoutes = require('./routes/patients');
+const doctorRoutes = require('./routes/doctors');
+const nurseRoutes = require('./routes/nurses');
+const nurseAttendanceRoutes = require('./routes/nurseAttendance');
+const appointmentRoutes = require('./routes/appointments');
+const billingRoutes = require('./routes/billing');
+const dashboardRoutes = require('./routes/dashboard');
+const slotRoutes = require('./routes/slots');
+const mchRoutes = require('./routes/mch');
+const notificationRoutes = require('./routes/notifications');
+const masterDataRoutes = require('./routes/masterData');
+const bedRoutes = require('./routes/beds');
+const visitRoutes = require('./routes/visits');
+const medicineRoutes = require('./routes/medicines');
+const labTestRoutes = require('./routes/labTests');
+const pharmacyRoutes = require('./routes/pharmacy');
+const emergencyRoutes = require('./routes/emergency');
+const icuRoutes = require('./routes/icu');
+const dialysisRoutes = require('./routes/dialysis');
+const dischargeSummaryRoutes = require('./routes/dischargeSummary');
+const { backfillIpdVisits } = require('./utils/visits');
+
+process.on('unhandledRejection', (err) => {
+  console.error('Unhandled promise rejection:', err);
+});
+process.on('uncaughtException', (err) => {
+  console.error('Uncaught exception:', err);
+});
+
+const app = express();
+
+app.use(cors());
+// Health Vault uploads arrive as base64 JSON, so that route gets a larger body limit.
+app.use('/api/patients/:id/documents', express.json({ limit: '15mb' }));
+app.use(express.json({ limit: '3mb' }));
+app.use(morgan('dev'));
+// Serves generated invoice PDFs so WaAPI can fetch them by public URL (see BASE_URL in .env)
+app.use('/invoices', express.static(path.join(__dirname, 'public', 'invoices')));
+
+app.get('/api/health', (req, res) => {
+  res.json({ status: 'ok', hospital: 'Nexo Smart Tech', time: new Date().toISOString() });
+});
+
+app.use('/api/auth', authRoutes);
+app.use('/api/users', userRoutes);
+app.use('/api/patients', patientRoutes);
+app.use('/api/doctors', doctorRoutes);
+app.use('/api/nurses', nurseRoutes);
+app.use('/api/nurse-attendance', nurseAttendanceRoutes);
+app.use('/api/appointments', appointmentRoutes);
+app.use('/api/billing', billingRoutes);
+app.use('/api/dashboard', dashboardRoutes);
+app.use('/api/slots', slotRoutes);
+app.use('/api/mch', mchRoutes);
+app.use('/api/notifications', notificationRoutes);
+app.use('/api/master-data', masterDataRoutes);
+app.use('/api/beds', bedRoutes);
+app.use('/api/visits', visitRoutes);
+app.use('/api/medicines', medicineRoutes);
+app.use('/api/lab-tests', labTestRoutes);
+app.use('/api/pharmacy', pharmacyRoutes);
+app.use('/api/emergency', emergencyRoutes);
+app.use('/api/icu', icuRoutes);
+app.use('/api/dialysis', dialysisRoutes);
+app.use('/api/discharge-summaries', dischargeSummaryRoutes);
+
+app.use((req, res) => {
+  res.status(404).json({ message: 'Route not found' });
+});
+
+app.use((err, req, res, next) => {
+  console.error(err);
+  res.status(500).json({ message: 'Internal server error' });
+});
+
+const PORT = process.env.PORT || 5000;
+
+connectDB()
+  .then(() => {
+    app.listen(PORT, () => {
+      console.log(`Nexo Smart Tech API running on http://localhost:${PORT}`);
+      startAppointmentReminderJob();
+      backfillIpdVisits().catch((err) => console.error('[IPD] backfill failed:', err.message));
+    });
+  })
+  .catch((err) => {
+    console.error('Failed to connect to MongoDB:', err.message);
+    process.exit(1);
+  });
