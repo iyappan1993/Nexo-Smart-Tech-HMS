@@ -4,3 +4,6 @@ public/invoices
 
 # patient documents - never commit
 uploads/
+
+# secrets - never commit (see .env.example)
+.env

@@ -4,13 +4,23 @@ const jwt = require('jsonwebtoken');
 const User = require('../models/User');
 const crypto = require('crypto');
 const { auth } = require('../middleware/auth');
+const rateLimit = require('../middleware/rateLimit');
 const { sendMail } = require('../utils/mailer');
 const { encryptPassword } = require('../utils/passwordVault');
 
 const router = express.Router();
 
-router.post('/login', async (req, res) => {
-  const { username, password } = req.body;
+const loginLimit = rateLimit({ max: 10, maxPerIp: 100 });
+const forgotLimit = rateLimit({ max: 5, maxPerIp: 30, countSuccess: true });
+const resetLimit = rateLimit({ max: 10, maxPerIp: 30 });
+
+// Credentials must be plain strings: an object such as {"$ne": null} would
+// otherwise be run as a MongoDB query operator.
+const text = (value) => (typeof value === 'string' ? value : '');
+
+router.post('/login', loginLimit, async (req, res) => {
+  const username = text(req.body.username);
+  const password = text(req.body.password);
   if (!username || !password) {
     return res.status(400).json({ message: 'Username or email and password are required' });
   }
@@ -44,8 +54,8 @@ const resetOtps = new Map(); // userId -> { hash, expires, attempts }
 const hashOtp = (otp) => crypto.createHash('sha256').update(String(otp)).digest('hex');
 const maskEmail = (e) => e.replace(/^(.).*(@.*)$/, (_, a, d) => `${a}***${d}`);
 
-router.post('/forgot-password', async (req, res) => {
-  const { username } = req.body;
+router.post('/forgot-password', forgotLimit, async (req, res) => {
+  const username = text(req.body.username);
   if (!username) return res.status(400).json({ message: 'Username or email is required' });
 
   const user = await User.findOne({ $or: [{ username }, { email: username }] });
@@ -72,8 +82,9 @@ If you did not request this, you can ignore this email.`
   res.json({ message: `A verification code has been sent to ${maskEmail(user.email)}` });
 });
 
-router.post('/reset-password', async (req, res) => {
-  const { username, otp, newPassword } = req.body;
+router.post('/reset-password', resetLimit, async (req, res) => {
+  const username = text(req.body.username);
+  const { otp, newPassword } = req.body;
   if (!username || !otp || !newPassword) {
     return res.status(400).json({ message: 'Username, verification code and new password are required' });
   }
@@ -141,25 +152,6 @@ router.put('/profile', auth, async (req, res) => {
   await user.save();
 
   res.json(profileView(user));
-});
-
-// Demo-only: allow registering additional staff users
-router.post('/register', async (req, res) => {
-  const { username, password, name, role } = req.body;
-  if (!username || !password || !name) {
-    return res.status(400).json({ message: 'username, password and name are required' });
-  }
-  const exists = await User.findOne({ username });
-  if (exists) {
-    return res.status(409).json({ message: 'Username already exists' });
-  }
-  const user = await User.create({
-    username,
-    passwordHash: bcrypt.hashSync(password, 10),
-    name,
-    role: role || 'receptionist'
-  });
-  res.status(201).json({ message: 'User created', user: { id: user.id, username, name, role: user.role } });
 });
 
 module.exports = router;

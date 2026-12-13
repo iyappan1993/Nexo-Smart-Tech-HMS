@@ -19,7 +19,8 @@ mongoose.set('toJSON', {
 async function connectDB() {
   const uri = process.env.MONGO_URI || 'mongodb://localhost:27017/nexo_smart_tech';
   await mongoose.connect(uri);
-  console.log(`MongoDB connected -> ${uri}`);
+  // Host and database only: the URI itself carries the database password.
+  console.log(`MongoDB connected -> ${mongoose.connection.host}/${mongoose.connection.name}`);
 
   // Rebuild indexes for soft-delete-aware models so old full-uniqueness
   // indexes (e.g. on phone/email/username) are replaced by the partial

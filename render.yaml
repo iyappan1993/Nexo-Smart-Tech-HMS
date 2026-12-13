@@ -1,0 +1,21 @@
+# Render Blueprint for a free TEST deployment. Use fake data only: the free
+# service sleeps when idle and its local files (uploads, invoice PDFs) are lost.
+services:
+  - type: web
+    name: nexo-hms-test
+    runtime: node
+    plan: free
+    region: singapore
+    branch: dev_test_deployement
+    buildCommand: npm ci --prefix frontend --include=dev && npm run build --prefix frontend && npm ci --prefix backend --omit=dev
+    startCommand: node backend/server.js
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: 22
+      - key: MONGO_URI
+        sync: false # entered in the Render dashboard, never committed
+      - key: JWT_SECRET
+        generateValue: true
+      - key: PASSWORD_SECRET
+        generateValue: true

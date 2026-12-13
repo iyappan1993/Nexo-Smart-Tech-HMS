@@ -41,6 +41,9 @@ process.on('uncaughtException', (err) => {
 
 const app = express();
 
+// Behind Nginx on the same machine, take the client address from X-Forwarded-For
+// so login limits apply per visitor. The header is ignored from anywhere else.
+app.set('trust proxy', 'loopback');
 app.use(cors());
 // Health Vault uploads arrive as base64 JSON, so that route gets a larger body limit.
 app.use('/api/patients/:id/documents', express.json({ limit: '15mb' }));
@@ -78,6 +81,14 @@ app.use('/api/emergency', emergencyRoutes);
 app.use('/api/icu', icuRoutes);
 app.use('/api/dialysis', dialysisRoutes);
 app.use('/api/discharge-summaries', dischargeSummaryRoutes);
+
+// Single-service hosting: serve the built React app when it exists. In local
+// development there is no build and Vite serves the frontend instead.
+const FRONTEND_DIST = path.join(__dirname, '..', 'frontend', 'dist');
+app.use(express.static(FRONTEND_DIST));
+app.get(/^\/(?!api\/|invoices\/)/, (req, res, next) => {
+  res.sendFile(path.join(FRONTEND_DIST, 'index.html'), (err) => err && next());
+});
 
 app.use((req, res) => {
   res.status(404).json({ message: 'Route not found' });
