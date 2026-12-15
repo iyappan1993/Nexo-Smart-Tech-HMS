@@ -31,6 +31,7 @@ const icuRoutes = require('./routes/icu');
 const dialysisRoutes = require('./routes/dialysis');
 const dischargeSummaryRoutes = require('./routes/dischargeSummary');
 const { backfillIpdVisits } = require('./utils/visits');
+const { seedMasterData } = require('./utils/seedMasterData');
 
 process.on('unhandledRejection', (err) => {
   console.error('Unhandled promise rejection:', err);
@@ -106,6 +107,8 @@ connectDB()
     app.listen(PORT, () => {
       console.log(`Nexo Smart Tech API running on http://localhost:${PORT}`);
       startAppointmentReminderJob();
+      // A fresh database has no language/state/country lists, so the dropdowns would be empty.
+      seedMasterData().catch((err) => console.error('[MasterData] seed failed:', err.message));
       backfillIpdVisits().catch((err) => console.error('[IPD] backfill failed:', err.message));
     });
   })

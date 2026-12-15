@@ -49,18 +49,25 @@ async function upsertAll(Model, names) {
   }
 }
 
-async function run() {
-  await connectDB();
-
+async function seedMasterData() {
   await upsertAll(Language, LANGUAGES);
   await upsertAll(State, STATES);
   await upsertAll(Country, COUNTRIES);
-
-  console.log(`Seeded ${LANGUAGES.length} languages, ${STATES.length} states, ${COUNTRIES.length} countries.`);
-  process.exit(0);
+  return { languages: LANGUAGES.length, states: STATES.length, countries: COUNTRIES.length };
 }
 
-run().catch((err) => {
-  console.error('Master data seed failed:', err);
-  process.exit(1);
-});
+module.exports = { seedMasterData };
+
+// The server calls seedMasterData() on every start; this lets it still be run by hand.
+if (require.main === module) {
+  connectDB()
+    .then(seedMasterData)
+    .then((n) => {
+      console.log(`Seeded ${n.languages} languages, ${n.states} states, ${n.countries} countries.`);
+      process.exit(0);
+    })
+    .catch((err) => {
+      console.error('Master data seed failed:', err);
+      process.exit(1);
+    });
+}
