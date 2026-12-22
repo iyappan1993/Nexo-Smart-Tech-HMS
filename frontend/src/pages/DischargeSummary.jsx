@@ -161,6 +161,7 @@ function SummaryDocument({ d }) {
               {d.bills.map((b) => <tr key={b.invoiceNo}><td>{b.invoiceNo}</td><td>{b.what}</td><td>{b.status}</td><td className="ds-num">₹{b.amount}</td></tr>)}
               <tr><td colSpan="3"><strong>Total billed</strong></td><td className="ds-num"><strong>₹{d.totals.billed}</strong></td></tr>
               <tr><td colSpan="3">Paid</td><td className="ds-num">₹{d.totals.paid}</td></tr>
+              {d.totals.insurer > 0 && <tr><td colSpan="3">Awaiting insurer</td><td className="ds-num">₹{d.totals.insurer}</td></tr>}
               <tr><td colSpan="3"><strong>Balance due</strong></td><td className="ds-num"><strong>₹{d.totals.due}</strong></td></tr>
             </tbody>
           </table>

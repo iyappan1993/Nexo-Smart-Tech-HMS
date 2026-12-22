@@ -1,6 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { awaitingInsurer, patientDue } = require('./billMoney');
 const PDFDocument = require('pdfkit');
 
 const INVOICE_DIR = path.join(__dirname, '..', 'public', 'invoices');
@@ -211,6 +212,19 @@ async function generateInvoicePdf(invoice, patient) {
       const summaryRows = [['Subtotal', invoice.subtotal]];
       if (invoice.tax > 0) summaryRows.push(['Tax', invoice.tax]);
       if (invoice.discount > 0) summaryRows.push(['Discount', -invoice.discount]);
+      // An unpaid bill shows what has been received or approved and asks the patient only for the rest.
+      const insured = cancelled ? 0 : invoice.insurancePaid || 0;
+      let amountShown = invoice.total;
+      if (paid && insured > 0) summaryRows.push(['Includes paid by insurance', insured]);
+      if (paid && invoice.advanceUsed > 0) summaryRows.push(['Includes paid from advance', invoice.advanceUsed]);
+      if (!paid && !cancelled) {
+        const less = [['Paid by patient', invoice.partPaid], ['Paid from advance', invoice.advanceUsed], ['Paid by insurance', insured], ['Awaiting insurer', awaitingInsurer(invoice)]]
+          .filter(([, value]) => value > 0);
+        if (less.length) {
+          summaryRows.push(['Bill total', invoice.total], ...less.map(([label, value]) => [label, -value]));
+          amountShown = patientDue(invoice);
+        }
+      }
 
       summaryRows.forEach(([label, value]) => {
         doc.fillColor(MUTED).font('Helvetica').fontSize(9.5)
@@ -225,7 +239,7 @@ async function generateInvoicePdf(invoice, patient) {
       doc.rect(CONTENT_LEFT, y, CONTENT_WIDTH, totalBoxHeight).fill(ACCENT);
       doc.fillColor('white').font('Helvetica-Bold').fontSize(11)
         .text(paid ? 'AMOUNT PAID' : cancelled ? 'CANCELLED - NOTHING DUE' : 'TOTAL AMOUNT DUE', DESC_LEFT + 8, y + 9, { width: DESC_WIDTH - 8, align: 'right' })
-        .text(money(invoice.total), AMOUNT_LEFT, y + 9, { width: AMOUNT_COL_WIDTH - 8, align: 'right' });
+        .text(money(amountShown), AMOUNT_LEFT, y + 9, { width: AMOUNT_COL_WIDTH - 8, align: 'right' });
       y += totalBoxHeight;
 
       // amount in words — a small strip like a bank cheque, derived from the
@@ -236,7 +250,7 @@ async function generateInvoicePdf(invoice, patient) {
       doc.fillColor(FAINT).font('Helvetica-Bold').fontSize(7)
         .text('AMOUNT IN WORDS', CONTENT_LEFT + 10, y + 6, { characterSpacing: 0.4 });
       doc.fillColor(INK).font('Times-Bold').fontSize(10.5)
-        .text(amountInWords(invoice.total), CONTENT_LEFT + 10, y + 17, { width: CONTENT_WIDTH - 20 });
+        .text(amountInWords(amountShown), CONTENT_LEFT + 10, y + 17, { width: CONTENT_WIDTH - 20 });
       y += wordsHeight;
 
       // ---------------------------------------------------------- footer

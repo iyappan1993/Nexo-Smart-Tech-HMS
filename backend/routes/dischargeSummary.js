@@ -4,6 +4,7 @@ const EmergencyCase = require('../models/EmergencyCase');
 const Patient = require('../models/Patient');
 const PharmacySale = require('../models/PharmacySale');
 const Invoice = require('../models/Invoice');
+const { received, awaitingInsurer } = require('../utils/billMoney');
 const { auth, requireRole } = require('../middleware/auth');
 const { mongooseErrorResponse } = require('../utils/mongooseError');
 const { DEFAULT_PAGE_SIZE } = require('../config/pagination');
@@ -168,8 +169,11 @@ async function billing(record, extraUnbilled = [], alsoMatch = []) {
   // Once the closing bill exists, every charge without its own invoice is on it.
   const unbilled = record.invoice ? [] : [...extraUnbilled, ...record.charges.filter((c) => !c.invoice)].map((c) => ({ description: c.description, amount: c.amount }));
   const billed = money(bills.reduce((sum, b) => sum + b.amount, 0));
-  const paid = money(bills.filter((b) => b.status === 'Paid').reduce((sum, b) => sum + b.amount, 0));
-  return { bills, unbilled, totals: { billed, paid, due: money(billed - paid), unbilled: money(unbilled.reduce((sum, c) => sum + c.amount, 0)) } };
+  // Money received on a bill that is still unpaid counts as paid, and what an insurer has approved is not due
+  // from the patient.
+  const paid = money(invoices.reduce((sum, i) => sum + (i.status === 'Paid' ? i.total : received(i)), 0));
+  const insurer = money(invoices.reduce((sum, i) => sum + (i.status === 'Paid' ? 0 : awaitingInsurer(i)), 0));
+  return { bills, unbilled, totals: { billed, paid, insurer, due: money(billed - paid - insurer), unbilled: money(unbilled.reduce((sum, c) => sum + c.amount, 0)) } };
 }
 
 const patientDetails = (p) => ({

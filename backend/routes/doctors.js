@@ -6,6 +6,7 @@ const { auth, requireRole } = require('../middleware/auth');
 const { mongooseErrorResponse } = require('../utils/mongooseError');
 const { ensureDrPrefix } = require('../utils/validators');
 const { REGISTERED_BY_POPULATE } = require('../utils/registeredBy');
+const { escapeRegex } = require('../utils/clinical');
 const {
   validateCredentials, usernameTaken, createStaffUser, syncStaffUser, removeStaffUser, USER_POPULATE, loginSerializer
 } = require('../utils/staffLogin');
@@ -18,7 +19,7 @@ router.get('/', async (req, res) => {
   const query = {};
   if (department) query.department = department;
   if (search) {
-    const regex = new RegExp(search, 'i');
+    const regex = new RegExp(escapeRegex(search), 'i');
     query.$or = [{ name: regex }, { phone: regex }, { email: regex }];
   }
 

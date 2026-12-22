@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import api from '../api/axios';
 import { useToast } from '../context/ToastContext';
+import { useAuth } from '../context/AuthContext';
 import BackButton from '../components/BackButton';
 import DetailPanel from '../components/DetailPanel';
 import AvatarUpload from '../components/AvatarUpload';
@@ -26,6 +27,7 @@ const emptyForm = {
 };
 
 export default function DoctorDetail() {
+  const isAdmin = useAuth().user?.role === 'admin';
   const { id } = useParams();
   const toast = useToast();
   const [doctor, setDoctor] = useState(null);
@@ -122,7 +124,7 @@ export default function DoctorDetail() {
 
           <DetailPanel
             title="Personal Details"
-            onEdit={startEdit}
+            onEdit={isAdmin ? startEdit : undefined}
             fields={[
               { label: 'First Name', value: doctor.name },
               { label: 'Last Name', value: doctor.lastName },
@@ -161,7 +163,7 @@ export default function DoctorDetail() {
             ]}
           />
 
-          <DetailPanel
+          {isAdmin && <DetailPanel
             title="KYC Details"
             fields={[
               { label: 'Aadhar Number', value: doctor.aadhar },
@@ -171,7 +173,7 @@ export default function DoctorDetail() {
               { label: 'IFSC Code', value: bank.ifsc },
               { label: 'Bank Branch', value: bank.branch }
             ]}
-          />
+          />}
         </>
       ) : (
         <form className="card-form" style={{ marginTop: 24, maxWidth: 900 }} onSubmit={handleSubmit}>

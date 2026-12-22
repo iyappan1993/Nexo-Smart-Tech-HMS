@@ -8,6 +8,7 @@ const Doctor = require('../models/Doctor');
 const { auth, requireRole } = require('../middleware/auth');
 const { isValidId } = require('../utils/clinical');
 const { todayStr } = require('../utils/visits');
+const { received } = require('../utils/billMoney');
 
 const router = express.Router();
 router.use(auth, requireRole('admin', 'receptionist'));
@@ -82,13 +83,15 @@ router.get('/', async (req, res, next) => {
     });
     counter.forEach((s) => addCategory('Medicine', s.total));
 
+    // A part-paid bill counts only what has been received; a paid one counts its total, once.
+    const collectedOn = (i) => (i.status === 'Paid' ? i.total : received(i));
     const months = new Map();
     const month = (at) => {
       const key = day(at).slice(0, 7);
       if (!months.has(key)) months.set(key, { month: key, billed: 0, collected: 0, labTests: 0, labAmount: 0, pharmacySales: 0, pharmacyAmount: 0 });
       return months.get(key);
     };
-    bills.forEach((i) => { const m = month(i.createdAt); m.billed += i.total; if (i.status === 'Paid') m.collected += i.total; });
+    bills.forEach((i) => { const m = month(i.createdAt); m.billed += i.total; m.collected += collectedOn(i); });
     counter.forEach((s) => { const m = month(s.createdAt); m.billed += s.total; m.collected += s.total; });
     labs.forEach((l) => { const m = month(l.at); m.labTests += 1; m.labAmount += l.amount; });
     pharmacy.forEach((s) => { const m = month(s.createdAt); m.pharmacySales += 1; m.pharmacyAmount += s.total; });
@@ -135,7 +138,7 @@ router.get('/', async (req, res, next) => {
     });
 
     const billed = sum(bills, 'total') + sum(counter, 'total');
-    const collected = sum(paid, 'total') + sum(counter, 'total');
+    const collected = bills.reduce((t, i) => t + collectedOn(i), 0) + sum(counter, 'total');
     res.json({
       from,
       to,

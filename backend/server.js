@@ -1,6 +1,8 @@
 require('dotenv').config();
 const path = require('path');
 const express = require('express');
+require('./utils/asyncErrors'); // must come before the routes
+const { mongooseErrorResponse } = require('./utils/mongooseError');
 const cors = require('cors');
 const morgan = require('morgan');
 const connectDB = require('./config/db');
@@ -30,6 +32,10 @@ const emergencyRoutes = require('./routes/emergency');
 const icuRoutes = require('./routes/icu');
 const dialysisRoutes = require('./routes/dialysis');
 const dischargeSummaryRoutes = require('./routes/dischargeSummary');
+const claimRoutes = require('./routes/claims');
+const cashReportRoutes = require('./routes/cashReport');
+const advanceRoutes = require('./routes/advances');
+const storeRoutes = require('./routes/stores');
 const { backfillIpdVisits } = require('./utils/visits');
 const { seedMasterData } = require('./utils/seedMasterData');
 
@@ -82,6 +88,10 @@ app.use('/api/emergency', emergencyRoutes);
 app.use('/api/icu', icuRoutes);
 app.use('/api/dialysis', dialysisRoutes);
 app.use('/api/discharge-summaries', dischargeSummaryRoutes);
+app.use('/api/claims', claimRoutes);
+app.use('/api/cash-report', cashReportRoutes);
+app.use('/api/advances', advanceRoutes);
+app.use('/api/stores', storeRoutes);
 
 // Single-service hosting: serve the built React app when it exists. In local
 // development there is no build and Vite serves the frontend instead.
@@ -96,6 +106,9 @@ app.use((req, res) => {
 });
 
 app.use((err, req, res, next) => {
+  if (res.headersSent) return next(err);
+  const known = mongooseErrorResponse(err); // a bad id or value sent by the user
+  if (known) return res.status(known.status).json({ message: known.message });
   console.error(err);
   res.status(500).json({ message: 'Internal server error' });
 });

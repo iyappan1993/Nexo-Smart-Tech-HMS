@@ -6,6 +6,7 @@ const User = require('../models/User');
 const Appointment = require('../models/Appointment');
 const Invoice = require('../models/Invoice');
 const PharmacySale = require('../models/PharmacySale');
+const { received } = require('../utils/billMoney');
 const { auth } = require('../middleware/auth');
 
 const router = express.Router();
@@ -29,8 +30,12 @@ router.get('/stats', async (req, res) => {
 
   const today = new Date().toISOString().slice(0, 10);
   const todaysAppointments = appointments.filter((a) => a.date === today);
-  const revenue = [...invoices.filter((i) => i.status === 'Paid'), ...counterSales].reduce((s, i) => s + i.total, 0);
-  const pendingRevenue = invoices.filter((i) => i.status !== 'Paid' && i.status !== 'Cancelled').reduce((s, i) => s + i.total, 0);
+  // A part-paid bill splits into what has been received (collected) and the rest (pending). Once it is
+  // marked Paid only its total counts, so nothing is added twice.
+  const open = invoices.filter((i) => i.status !== 'Paid' && i.status !== 'Cancelled');
+  const partial = open.reduce((s, i) => s + received(i), 0);
+  const revenue = [...invoices.filter((i) => i.status === 'Paid'), ...counterSales].reduce((s, i) => s + i.total, 0) + partial;
+  const pendingRevenue = open.reduce((s, i) => s + i.total, 0) - partial;
 
   const upcomingAppointmentsAll = appointments
     .filter(isUpcoming)

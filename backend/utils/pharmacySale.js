@@ -4,6 +4,7 @@ const Patient = require('../models/Patient');
 const Visit = require('../models/Visit');
 const EmergencyCase = require('../models/EmergencyCase');
 const Invoice = require('../models/Invoice');
+const { insuranceBlock, UNTOUCHED } = require('./billMoney');
 const { isValidId, createNumbered, createInvoice } = require('./clinical');
 const { todayStr, userName } = require('./visits');
 const { findAllergyConflicts } = require('./allergies');
@@ -207,6 +208,7 @@ async function returnSaleLine(saleId, medicineId, user) {
   if (sale.billing === 'Cash') throw new SaleError(400, 'This was paid at the counter, so it cannot be returned here');
 
   const paid = (invoice) => new SaleError(400, `${invoice.invoiceNo} is already paid, so this medicine cannot be returned here`);
+  const insured = (invoice) => new SaleError(400, `${insuranceBlock(invoice)}, so this medicine cannot be returned here`);
   const closed = new SaleError(400, 'This visit or case is closed and its bill has been made, so the medicine cannot be returned here');
   let Source = null;
   let record = null;
@@ -214,6 +216,7 @@ async function returnSaleLine(saleId, medicineId, user) {
   if (sale.billing === 'Invoice') {
     const invoice = sale.invoice ? await Invoice.findById(sale.invoice) : null;
     if (invoice?.status === 'Paid') throw paid(invoice);
+    if (insuranceBlock(invoice)) throw insured(invoice);
   } else {
     Source = sale.billing === 'Visit' ? Visit : EmergencyCase;
     openStatuses = sale.billing === 'Visit' ? OPEN_STATUSES : OPEN_CASE_STATUSES;
@@ -243,6 +246,7 @@ async function returnSaleLine(saleId, medicineId, user) {
         const invoice = await Invoice.findById(sale.invoice);
         if (!invoice) break;
         if (invoice.status === 'Paid') throw paid(invoice);
+        if (insuranceBlock(invoice)) throw insured(invoice);
         let change = { status: 'Cancelled' };
         if (left) {
           const at = invoice.items.findIndex((i) => i.description === `${line.name} x ${line.quantity}` && i.amount === line.amount);
@@ -252,7 +256,7 @@ async function returnSaleLine(saleId, medicineId, user) {
           const discount = Math.min(invoice.discount || 0, gross); // a discount never exceeds what is left
           change = { items: invoice.items.filter((_, i) => i !== at), subtotal, discount, total: gross - discount };
         }
-        const result = await Invoice.updateOne({ _id: invoice._id, status: { $ne: 'Paid' }, total: invoice.total }, change);
+        const result = await Invoice.updateOne({ _id: invoice._id, status: { $ne: 'Paid' }, total: invoice.total, ...UNTOUCHED }, change);
         done = result.matchedCount > 0;
       }
       if (!done) throw new SaleError(409, 'The bill changed while returning the medicine. Please try again.');

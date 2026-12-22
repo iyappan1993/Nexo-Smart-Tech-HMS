@@ -37,6 +37,9 @@ function ChargeSummary({ invoice }) {
   );
 }
 
+// Money already in on a bill, from the insurer, the patient or their advance.
+const receivedOn = (i) => (i.insurancePaid || 0) + (i.partPaid || 0) + (i.advanceUsed || 0);
+
 // Discount or cancellation of an unpaid invoice; both need a reason.
 function AdjustModal({ invoice, type, onClose, onDone }) {
   const toast = useToast();
@@ -72,14 +75,56 @@ function AdjustModal({ invoice, type, onClose, onDone }) {
     >
       <form id="adjust-form" className="hms-form" onSubmit={submit}>
         <p>{invoice.patientName} · <strong>₹{invoice.total.toFixed(2)}</strong></p>
+        {receivedOn(invoice) > 0 && <p className="visit-sub">₹{receivedOn(invoice).toFixed(2)} has already been received, so that part cannot be discounted.</p>}
         {discounting && (
           <>
             <label>Discount (₹) on ₹{gross.toFixed(2)}</label>
-            <input type="number" required min="0" max={gross} step="0.01" autoFocus value={amount} onChange={(e) => setAmount(e.target.value)} />
+            <input type="number" required min="0" max={Math.round((gross - receivedOn(invoice)) * 100) / 100} step="0.01" autoFocus value={amount} onChange={(e) => setAmount(e.target.value)} />
           </>
         )}
         <label style={{ marginTop: 10 }}>Reason</label>
         <input required={!discounting || Number(amount) > 0} maxLength={200} value={reason} onChange={(e) => setReason(e.target.value)} />
+      </form>
+    </HmsModal>
+  );
+}
+
+// Pays part or all of a bill out of the advance the patient has already given.
+function AdvanceModal({ invoice, onClose, onDone }) {
+  const toast = useToast();
+  const most = Math.min(invoice.advanceAvailable, invoice.payable);
+  const [amount, setAmount] = useState(String(most));
+  const [saving, setSaving] = useState(false);
+
+  const submit = async (e) => {
+    e.preventDefault();
+    setSaving(true);
+    try {
+      const res = await api.post('/advances/apply', { patientId: invoice.patientId, invoiceId: invoice.id, amount: Number(amount) });
+      toast(res.data.message);
+      onDone();
+    } catch (err) {
+      toast(err.response?.data?.message || 'Something went wrong', 'error');
+      setSaving(false);
+    }
+  };
+
+  return (
+    <HmsModal
+      title={`Use advance - ${invoice.invoiceNo}`}
+      onClose={onClose}
+      footer={
+        <>
+          <button type="button" className="btn btn-outline" onClick={onClose}>Back</button>
+          <button type="submit" form="advance-use-form" className="btn btn-primary" disabled={saving}>Use advance</button>
+        </>
+      }
+    >
+      <form id="advance-use-form" className="hms-form" onSubmit={submit}>
+        <p>{invoice.patientName} · to pay <strong>₹{invoice.payable.toFixed(2)}</strong></p>
+        <p className="visit-sub">Unused advance: ₹{invoice.advanceAvailable.toFixed(2)}. This cannot be undone.</p>
+        <label>Amount (₹)</label>
+        <input type="number" required min="0.01" max={most} step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} />
       </form>
     </HmsModal>
   );
@@ -91,6 +136,7 @@ export default function Billing() {
   const isAdmin = user?.role === 'admin';
   const [stats, setStats] = useState({ paid: 0, paidAmount: 0, unpaid: 0, unpaidAmount: 0 });
   const [adjust, setAdjust] = useState(null); // { invoice, type: 'discount' | 'cancel' }
+  const [advancing, setAdvancing] = useState(null); // invoice being paid from the patient's advance
   const [invoices, setInvoices] = useState([]);
   const [page, setPage] = useState(1);
   const [pages, setPages] = useState(1);
@@ -218,10 +264,12 @@ export default function Billing() {
   const markPaid = async (paymentMode) => {
     setSavingPayment(true);
     try {
-      await api.put(`/billing/${paying.id}/pay`, { paymentMode });
+      // With a claim still open only the patient's share is taken; the bill stays unpaid for the insurer's part.
+      const share = !!paying.openClaimNo;
+      await api.put(`/billing/${paying.id}/${share ? 'pay-share' : 'pay'}`, { paymentMode });
       setPaying(null);
       load(search, page, filterStatus);
-      toast(`Invoice marked as paid (${paymentMode})`);
+      toast(share ? `Patient's share received (${paymentMode})` : `Invoice marked as paid (${paymentMode})`);
     } catch (err) {
       toast(err.response?.data?.message || 'Failed to update invoice', 'error');
     } finally {
@@ -429,18 +477,30 @@ export default function Billing() {
                       {inv.status}
                     </span>
                     {inv.paymentMode && <div className="visit-sub">{inv.paymentMode}{inv.paidByName ? ` · ${inv.paidByName}` : ''}</div>}
+                    {inv.openClaimNo && <div className="visit-sub">Claim {inv.openClaimNo} in progress</div>}
+                    {inv.partPaid > 0 && <div className="visit-sub">Patient paid ₹{inv.partPaid.toFixed(2)}</div>}
+                    {inv.advanceUsed > 0 && <div className="visit-sub">From advance ₹{inv.advanceUsed.toFixed(2)}</div>}
+                    {inv.insurancePaid > 0 && <div className="visit-sub">Insurance paid ₹{inv.insurancePaid.toFixed(2)}</div>}
+                    {inv.awaitingInsurer > 0 && <div className="visit-sub">Awaiting insurer ₹{inv.awaitingInsurer.toFixed(2)}</div>}
+                    {inv.balance > inv.awaitingInsurer && inv.balance < inv.total && <div className="visit-sub">Balance ₹{inv.balance.toFixed(2)}</div>}
                     {inv.discount > 0 && inv.discountReason && <div className="visit-sub">Discount: {inv.discountReason}</div>}
                     {inv.status === 'Cancelled' && inv.cancelReason && <div className="visit-sub">{inv.cancelReason}</div>}
                   </td>
                   <td>{formatDate(inv.createdAt)}</td>
                   <td className="action-cell">
-                    {inv.status !== 'Paid' && inv.status !== 'Cancelled' && (
+                    {inv.status !== 'Paid' && inv.status !== 'Cancelled' && !inv.openClaimNo && (
                       <button className="btn btn-sm btn-primary" onClick={() => setPaying(inv)}>Mark Paid</button>
                     )}
-                    {isAdmin && inv.status !== 'Paid' && inv.status !== 'Cancelled' && (
+                    {inv.awaitingInsurer > 0 && inv.patientDue > 0 && (
+                      <button className="btn btn-sm btn-primary" onClick={() => setPaying(inv)}>Collect ₹{inv.patientDue.toFixed(2)}</button>
+                    )}
+                    {inv.payable > 0 && inv.advanceAvailable > 0 && (
+                      <button className="btn btn-sm btn-outline" onClick={() => setAdvancing(inv)}>Use advance</button>
+                    )}
+                    {isAdmin && inv.status !== 'Paid' && inv.status !== 'Cancelled' && !inv.openClaimNo && (
                       <>
                         <button className="btn btn-sm btn-outline" onClick={() => setAdjust({ invoice: inv, type: 'discount' })}>Discount</button>
-                        <button className="btn btn-sm btn-danger-outline" onClick={() => setAdjust({ invoice: inv, type: 'cancel' })}>Cancel</button>
+                        {!(receivedOn(inv) > 0) && <button className="btn btn-sm btn-danger-outline" onClick={() => setAdjust({ invoice: inv, type: 'cancel' })}>Cancel</button>}
                       </>
                     )}
                     <button className="btn btn-sm btn-outline" onClick={() => printInvoice(inv)}>Print</button>
@@ -455,11 +515,21 @@ export default function Billing() {
 
           {paying && (
             <HmsModal
-              title={`Payment - ${paying.invoiceNo}`}
+              title={`${paying.openClaimNo ? "Patient's share" : 'Payment'} - ${paying.invoiceNo}`}
               onClose={() => setPaying(null)}
               footer={<button type="button" className="btn btn-outline" onClick={() => setPaying(null)}>Cancel</button>}
             >
-              <p>{paying.patientName} · <strong>₹{paying.total.toFixed(2)}</strong></p>
+              <p>{paying.patientName} · <strong>₹{paying.patientDue.toFixed(2)}</strong></p>
+              {paying.patientDue < paying.total && (
+                <p className="visit-sub">
+                  Bill ₹{paying.total.toFixed(2)}
+                  {paying.partPaid > 0 ? `, patient paid ₹${paying.partPaid.toFixed(2)}` : ''}
+                  {paying.advanceUsed > 0 ? `, from advance ₹${paying.advanceUsed.toFixed(2)}` : ''}
+                  {paying.insurancePaid > 0 ? `, insurance paid ₹${paying.insurancePaid.toFixed(2)}` : ''}
+                  {paying.awaitingInsurer > 0 ? `, awaiting insurer ₹${paying.awaitingInsurer.toFixed(2)}` : ''}
+                </p>
+              )}
+              {paying.advanceAvailable > 0 && <p className="visit-sub">This patient has ₹{paying.advanceAvailable.toFixed(2)} unused advance. Use it first if they do not want to pay again.</p>}
               <label>How was it paid?</label>
               <div style={{ display: 'flex', gap: 10, marginTop: 8 }}>
                 {['Cash', 'Card', 'UPI'].map((mode) => (
@@ -467,6 +537,10 @@ export default function Billing() {
                 ))}
               </div>
             </HmsModal>
+          )}
+
+          {advancing && (
+            <AdvanceModal invoice={advancing} onClose={() => setAdvancing(null)} onDone={() => { setAdvancing(null); load(search, page, filterStatus); }} />
           )}
 
           {adjust && (

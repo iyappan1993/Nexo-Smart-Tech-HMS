@@ -7,6 +7,8 @@ const PharmacySale = require('../models/PharmacySale');
 const DialysisSession = require('../models/DialysisSession');
 const { insertInvoice, isValidId, escapeRegex } = require('../utils/clinical');
 const { userName } = require('../utils/visits');
+const { received, balanceDue, awaitingInsurer, patientDue, payableNow, insuranceBlock, sameReceived, NO_OPEN_CLAIM, UNTOUCHED } = require('../utils/billMoney');
+const { advanceAccounts } = require('../utils/advances');
 const { auth, requireRole } = require('../middleware/auth');
 const { notifyBilling, notifyInvoicePdf, notifyDischarge } = require('../utils/notify');
 const { generateInvoicePdf } = require('../utils/invoicePdf');
@@ -36,7 +38,15 @@ const view = (inv) => ({
   paidAt: inv.paidAt,
   paymentMode: inv.paymentMode || '',
   paidByName: inv.paidByName || '',
-  cancelReason: inv.cancelReason || ''
+  cancelReason: inv.cancelReason || '',
+  insurancePaid: inv.insurancePaid || 0,
+  balance: inv.status === 'Paid' || inv.status === 'Cancelled' ? 0 : balanceDue(inv),
+  openClaimNo: inv.openClaimNo || '',
+  partPaid: inv.partPaid || 0,
+  awaitingInsurer: inv.status === 'Paid' || inv.status === 'Cancelled' ? 0 : awaitingInsurer(inv),
+  patientDue: inv.status === 'Paid' || inv.status === 'Cancelled' ? 0 : patientDue(inv),
+  advanceUsed: inv.advanceUsed || 0,
+  payable: payableNow(inv)
 });
 
 router.get('/', async (req, res, next) => {
@@ -69,7 +79,10 @@ router.get('/', async (req, res, next) => {
         .skip((page - 1) * limit)
         .limit(limit),
       Invoice.countDocuments(filtered),
-      Invoice.aggregate([{ $match: query }, { $group: { _id: '$status', n: { $sum: 1 }, amount: { $sum: '$total' } } }])
+      Invoice.aggregate([
+        { $match: query },
+        { $group: { _id: '$status', n: { $sum: 1 }, amount: { $sum: '$total' }, received: { $sum: { $add: [{ $ifNull: ['$insurancePaid', 0] }, { $ifNull: ['$partPaid', 0] }, { $ifNull: ['$advanceUsed', 0] }] } } } }
+      ])
     ]);
 
     // Totals over every matching invoice, not just the page on screen.
@@ -78,10 +91,17 @@ router.get('/', async (req, res, next) => {
       if (g._id === 'Cancelled') return;
       const key = g._id === 'Paid' ? 'paid' : 'unpaid';
       stats[key] += g.n;
-      stats[`${key}Amount`] = money(stats[`${key}Amount`] + g.amount);
+      // Money already received on a part-paid bill is collected, not due.
+      const partial = key === 'unpaid' ? g.received : 0;
+      stats[`${key}Amount`] = money(stats[`${key}Amount`] + g.amount - partial);
+      stats.paidAmount = money(stats.paidAmount + partial);
     });
 
-    res.json({ data: invoices.map(view), page, pages: Math.max(1, Math.ceil(total / limit)), total, limit, stats });
+    // Unused advance of the patients on this page, so the screen can offer it against their bills.
+    const accounts = await advanceAccounts(invoices.map((i) => i.patientId?._id).filter(Boolean));
+    const data = invoices.map((i) => ({ ...view(i), advanceAvailable: accounts[String(i.patientId?._id)]?.balance || 0 }));
+
+    res.json({ data, page, pages: Math.max(1, Math.ceil(total / limit)), total, limit, stats });
   } catch (err) {
     next(err);
   }
@@ -170,6 +190,9 @@ const OPEN_INVOICE = { $nin: ['Paid', 'Cancelled'] };
 async function refuse(id, res) {
   const current = await findInvoice(id);
   if (!current) return res.status(404).json({ message: 'Invoice not found' });
+  if (current.openClaimNo && current.status !== 'Paid' && current.status !== 'Cancelled') {
+    return res.status(400).json({ message: `${insuranceBlock(current)}. Settle or reject the claim in Insurance Claims first` });
+  }
   return res.status(400).json({ message: current.status === 'Paid' ? 'This invoice is already paid' : 'This invoice is cancelled' });
 }
 
@@ -177,12 +200,12 @@ async function refuse(id, res) {
 router.put('/:id/pay', async (req, res, next) => {
   try {
     const current = await findInvoice(req.params.id);
-    if (!current || current.status === 'Paid' || current.status === 'Cancelled') return refuse(req.params.id, res);
+    if (!current || current.status === 'Paid' || current.status === 'Cancelled' || current.openClaimNo) return refuse(req.params.id, res);
     if (!PAYMENT_MODES.includes(req.body.paymentMode)) return res.status(400).json({ message: 'Select the payment type: Cash, Card or UPI' });
 
     // Matched on status, so two cashiers cannot both record a payment.
     const invoice = await Invoice.findOneAndUpdate(
-      { _id: req.params.id, status: OPEN_INVOICE },
+      { _id: req.params.id, status: OPEN_INVOICE, ...NO_OPEN_CLAIM },
       { status: 'Paid', paymentMode: req.body.paymentMode, paidAt: new Date(), paidByName: userName(req.user) },
       { new: true }
     ).populate('patientId', 'name patientId primaryPhone age gender');
@@ -228,23 +251,67 @@ router.put('/:id/pay', async (req, res, next) => {
   }
 });
 
+// PUT /api/billing/:id/pay-share { paymentMode } - the patient's part of a bill once the insurer has approved
+// a claim. The bill stays unpaid until the insurer's money is recorded.
+router.put('/:id/pay-share', async (req, res, next) => {
+  try {
+    const current = await findInvoice(req.params.id);
+    if (!current || current.status === 'Paid' || current.status === 'Cancelled') return refuse(req.params.id, res);
+    if (!awaitingInsurer(current)) {
+      return res.status(400).json({ message: 'The patient\'s share can be collected only after a claim is approved' });
+    }
+    const share = patientDue(current);
+    if (share <= 0) return res.status(400).json({ message: 'There is nothing more for the patient to pay on this bill' });
+    const { paymentMode } = req.body;
+    if (!PAYMENT_MODES.includes(paymentMode)) return res.status(400).json({ message: 'Select the payment type: Cash, Card or UPI' });
+
+    // Matched on what was read, so the share cannot be taken twice.
+    const result = await Invoice.updateOne(
+      {
+        _id: current._id,
+        status: OPEN_INVOICE,
+        total: current.total,
+        openClaimNo: current.openClaimNo,
+        claimApproved: current.claimApproved,
+        ...sameReceived(current)
+      },
+      {
+        $set: { partPaid: money((current.partPaid || 0) + share) },
+        $push: { partPayments: { amount: share, mode: paymentMode, at: new Date(), byName: userName(req.user) } }
+      }
+    );
+    if (!result.matchedCount) return res.status(409).json({ message: 'The bill changed just now. Please try again.' });
+    res.json({ message: `Patient's share of ${share} received`, amount: share });
+  } catch (err) {
+    next(err);
+  }
+});
+
 // PUT /api/billing/:id/discount { discount, reason } - concession on an unpaid bill, including visit and
 // discharge bills. 0 takes a discount off again.
 router.put('/:id/discount', requireRole('admin'), async (req, res, next) => {
   try {
     const current = await findInvoice(req.params.id);
-    if (!current || current.status === 'Paid' || current.status === 'Cancelled') return refuse(req.params.id, res);
+    if (!current || current.status === 'Paid' || current.status === 'Cancelled' || current.openClaimNo) return refuse(req.params.id, res);
     const discount = money(req.body.discount);
     const gross = money(current.subtotal + (current.tax || 0));
-    if (!Number.isFinite(discount) || discount < 0 || discount > gross) {
-      return res.status(400).json({ message: `Discount must be between zero and ${gross}` });
+    const got = received(current);
+    const most = money(gross - got); // money already received cannot be discounted away
+    if (!Number.isFinite(discount) || discount < 0 || discount > most) {
+      return res.status(400).json({ message: `Discount must be between zero and ${most}` });
     }
     const reason = String(req.body.reason || '').trim();
     if (discount > 0 && !reason) return res.status(400).json({ message: 'Please give the reason for the discount' });
 
+    const change = { discount, total: money(gross - discount), discountReason: reason.slice(0, 200), discountByName: userName(req.user) };
+    // Writing off everything not yet received leaves nothing to collect.
+    if (got > 0 && change.total <= got) {
+      const paymentMode = current.insurancePaid > 0 ? 'Insurance' : current.partPayments.at(-1)?.mode || 'Advance';
+      Object.assign(change, { status: 'Paid', paymentMode, paidAt: new Date(), paidByName: userName(req.user) });
+    }
     const result = await Invoice.updateOne(
-      { _id: current._id, status: OPEN_INVOICE, total: current.total },
-      { discount, total: money(gross - discount), discountReason: reason.slice(0, 200), discountByName: userName(req.user) }
+      { _id: current._id, status: OPEN_INVOICE, total: current.total, ...NO_OPEN_CLAIM },
+      change
     );
     if (!result.matchedCount) return res.status(409).json({ message: 'The bill changed just now. Please try again.' });
     res.json({ message: discount ? 'Discount applied' : 'Discount removed' });
@@ -259,6 +326,8 @@ router.put('/:id/cancel', requireRole('admin'), async (req, res, next) => {
   try {
     const current = await findInvoice(req.params.id);
     if (!current || current.status === 'Paid' || current.status === 'Cancelled') return refuse(req.params.id, res);
+    const block = insuranceBlock(current);
+    if (block) return res.status(400).json({ message: `${block}, so it cannot be cancelled` });
     const reason = String(req.body.reason || '').trim();
     if (!reason) return res.status(400).json({ message: 'Please give the reason for cancelling' });
 
@@ -273,7 +342,7 @@ router.put('/:id/cancel', requireRole('admin'), async (req, res, next) => {
     }
 
     const result = await Invoice.updateOne(
-      { _id: id, status: OPEN_INVOICE },
+      { _id: id, status: OPEN_INVOICE, ...UNTOUCHED },
       { status: 'Cancelled', cancelReason: reason.slice(0, 200), cancelledByName: userName(req.user), cancelledAt: new Date() }
     );
     if (!result.matchedCount) return refuse(req.params.id, res);

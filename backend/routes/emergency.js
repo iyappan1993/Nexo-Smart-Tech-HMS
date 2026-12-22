@@ -4,6 +4,7 @@ const Patient = require('../models/Patient');
 const Doctor = require('../models/Doctor');
 const LabTest = require('../models/LabTest');
 const Invoice = require('../models/Invoice');
+const { insuranceBlock, UNTOUCHED } = require('../utils/billMoney');
 const { buildPrescriptions, saveAndBill, SaleError } = require('../utils/prescriptions');
 const { isMedicineCharge } = require('../utils/pharmacySale');
 const { auth, requireRole } = require('../middleware/auth');
@@ -304,10 +305,12 @@ router.delete('/:id/charges/:chargeId', requireRole(...BILLERS), async (req, res
     if (charge.result) return res.status(400).json({ message: 'This test has a result recorded, so it cannot be removed' });
     const invoice = charge.invoice ? await Invoice.findById(charge.invoice) : null;
     if (invoice?.status === 'Paid') return res.status(400).json({ message: `${invoice.invoiceNo} is already paid, so this charge cannot be removed` });
+    const block = insuranceBlock(invoice);
+    if (block) return res.status(400).json({ message: `${block}, so this charge cannot be removed` });
     charge.deleteOne();
     await c.save();
     // Cancelled rather than deleted: invoice numbers come from the invoice count.
-    if (invoice) await Invoice.updateOne({ _id: invoice._id }, { status: 'Cancelled' });
+    if (invoice) await Invoice.updateOne({ _id: invoice._id, ...UNTOUCHED }, { status: 'Cancelled' });
     res.json({ message: 'Charge removed' });
   } catch (err) {
     sendError(err, res, next);

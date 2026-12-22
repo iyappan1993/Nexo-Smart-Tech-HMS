@@ -26,7 +26,11 @@ import {
   ChevronDown,
   ChartColumn,
   Hospital,
-  TestTube
+  TestTube,
+  ShieldPlus,
+  Wallet,
+  PiggyBank,
+  Package
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 
@@ -50,7 +54,11 @@ const links = [
   { to: '/lab-results', label: 'Lab Results', Icon: TestTube, color: '#9333ea', roles: CLINICAL },
   { to: '/medicine', label: 'Medicine', Icon: Pill, color: '#a855f7', roles: CLINICAL },
   { to: '/pharmacy', label: 'Pharmacy', Icon: Store, color: '#059669', roles: CLINICAL },
+  { to: '/stores', label: 'Purchase & Stores', Icon: Package, color: '#b45309', roles: STAFF },
   { to: '/billing', label: 'Billing', Icon: CreditCard, color: '#8b5cf6', roles: STAFF },
+  { to: '/claims', label: 'Insurance Claims', Icon: ShieldPlus, color: '#0284c7', roles: STAFF },
+  { to: '/advances', label: 'Advances & Refunds', Icon: PiggyBank, color: '#db2777', roles: STAFF },
+  { to: '/day-end', label: 'Day-end Cash', Icon: Wallet, color: '#15803d', roles: STAFF },
   { to: '/reports', label: 'Reports & Analytics', Icon: ChartColumn, color: '#0369a1', roles: STAFF },
   { to: '/slots', label: 'Slot Management', Icon: Clock, color: '#14b8a6', roles: ['admin', 'doctor'] },
   { to: '/mch', label: 'Mother & Child', Icon: Baby, color: '#e11d48', roles: STAFF },

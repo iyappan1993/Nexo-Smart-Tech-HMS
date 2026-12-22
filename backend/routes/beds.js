@@ -5,6 +5,8 @@ const Patient = require('../models/Patient');
 const Doctor = require('../models/Doctor');
 const Visit = require('../models/Visit');
 const Invoice = require('../models/Invoice');
+const { patientDue } = require('../utils/billMoney');
+const { advanceBalance } = require('../utils/advances');
 const { oneAtATime } = require('../utils/oneAtATime');
 const { auth, requireRole } = require('../middleware/auth');
 const { mongooseErrorResponse } = require('../utils/mongooseError');
@@ -201,13 +203,18 @@ router.get('/:id/discharge-check', requireRole(...MANAGE), async (req, res, next
       .map((c) => ({ description: c.description, amount: c.amount }));
     const unpaid = await Invoice.find({ patientId: visit.patient, status: { $nin: ['Paid', 'Cancelled'] } }).sort({ createdAt: 1 });
     const sum = (list, key) => Math.round(list.reduce((total, x) => total + x[key], 0) * 100) / 100;
+    // What an insurer has approved is not the patient's due.
+    const dues = unpaid
+      .map((i) => ({ invoiceNo: i.invoiceNo, what: i.items.map((x) => x.description).join(', '), total: patientDue(i) }))
+      .filter((d) => d.total > 0);
 
     res.json({
       visitNo: visit.visitNo,
       lines,
       finalTotal: sum(lines, 'amount'),
-      dues: unpaid.map((i) => ({ invoiceNo: i.invoiceNo, what: i.items.map((x) => x.description).join(', '), total: i.total })),
-      duesTotal: sum(unpaid, 'total'),
+      dues,
+      duesTotal: sum(dues, 'total'),
+      advanceHeld: await advanceBalance(visit.patient),
       pendingResults: visit.charges.filter((c) => c.labTest && !c.result).map((c) => c.description.replace(/^Lab Test - /, ''))
     });
   } catch (err) {

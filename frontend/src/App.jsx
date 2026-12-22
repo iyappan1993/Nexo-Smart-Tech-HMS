@@ -11,6 +11,10 @@ import NurseDetail from './pages/NurseDetail';
 import NurseAttendance from './pages/NurseAttendance';
 import Appointments from './pages/Appointments';
 import Billing from './pages/Billing';
+import Claims from './pages/Claims';
+import CashReport from './pages/CashReport';
+import Advances from './pages/Advances';
+import Stores from './pages/Stores';
 import Slots from './pages/Slots';
 import Beds from './pages/Beds';
 import OPD from './pages/OPD';
@@ -151,6 +155,38 @@ export default function App() {
         element={
           <ProtectedRoute roles={['admin', 'receptionist']}>
             <AppLayout><Billing /></AppLayout>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/claims"
+        element={
+          <ProtectedRoute roles={['admin', 'receptionist']}>
+            <AppLayout><Claims /></AppLayout>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/stores"
+        element={
+          <ProtectedRoute roles={['admin', 'receptionist']}>
+            <AppLayout><Stores /></AppLayout>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/advances"
+        element={
+          <ProtectedRoute roles={['admin', 'receptionist']}>
+            <AppLayout><Advances /></AppLayout>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/day-end"
+        element={
+          <ProtectedRoute roles={['admin', 'receptionist']}>
+            <AppLayout><CashReport /></AppLayout>
           </ProtectedRoute>
         }
       />

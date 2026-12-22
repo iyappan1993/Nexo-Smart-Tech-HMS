@@ -11,6 +11,7 @@ const PharmacySale = require('../models/PharmacySale');
 const { auth, requireRole } = require('../middleware/auth');
 const { mongooseErrorResponse } = require('../utils/mongooseError');
 const { createInvoice } = require('../utils/clinical');
+const { insuranceBlock, UNTOUCHED } = require('../utils/billMoney');
 const { oneAtATime } = require('../utils/oneAtATime');
 const { DEFAULT_PAGE_SIZE } = require('../config/pagination');
 const { todayStr, userName, createVisit, nextToken, invoiceVisit } = require('../utils/visits');
@@ -301,12 +302,15 @@ router.post('/:id/cancel', requireRole('admin', 'receptionist', 'doctor'), async
     if (sales.some((s) => s.invoice?.status !== 'Paid') || visit.charges.some(isMedicineCharge)) {
       return res.status(400).json({ message: 'Medicines were dispensed on this visit. Return them, or collect payment in Billing, before cancelling' });
     }
+    const billed = visit.charges.map((c) => c.invoice).filter(Boolean);
+    const unpaid = billed.length ? await Invoice.find({ _id: { $in: billed }, status: { $nin: ['Paid', 'Cancelled'] } }) : [];
+    const block = unpaid.map(insuranceBlock).find(Boolean);
+    if (block) return res.status(400).json({ message: `${block}, so this visit cannot be cancelled` });
     visit.status = 'Cancelled';
     visit.endedAt = new Date();
     await visit.save();
     // Unpaid lab bills go with the visit; paid ones stay on record.
-    const billed = visit.charges.map((c) => c.invoice).filter(Boolean);
-    if (billed.length) await Invoice.updateMany({ _id: { $in: billed }, status: { $ne: 'Paid' } }, { status: 'Cancelled' });
+    if (billed.length) await Invoice.updateMany({ _id: { $in: billed }, status: { $ne: 'Paid' }, ...UNTOUCHED }, { status: 'Cancelled' });
     res.json({ message: 'Visit cancelled' });
   } catch (err) {
     sendError(err, res, next);
@@ -413,10 +417,12 @@ router.delete('/:id/charges/:chargeId', requireRole(...BILLERS), async (req, res
     if (charge.result) return res.status(400).json({ message: 'This test has a result recorded, so it cannot be removed' });
     const invoice = charge.invoice ? await Invoice.findById(charge.invoice) : null;
     if (invoice?.status === 'Paid') return res.status(400).json({ message: `${invoice.invoiceNo} is already paid, so this charge cannot be removed` });
+    const block = insuranceBlock(invoice);
+    if (block) return res.status(400).json({ message: `${block}, so this charge cannot be removed` });
     charge.deleteOne();
     await visit.save();
     // Cancelled rather than deleted: invoice numbers come from the invoice count.
-    if (invoice) await Invoice.updateOne({ _id: invoice._id }, { status: 'Cancelled' });
+    if (invoice) await Invoice.updateOne({ _id: invoice._id, ...UNTOUCHED }, { status: 'Cancelled' });
     res.json({ message: 'Charge removed' });
   } catch (err) {
     sendError(err, res, next);

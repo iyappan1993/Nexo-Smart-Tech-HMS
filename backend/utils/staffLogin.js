@@ -88,8 +88,16 @@ function withLogin(doc, includePassword = false) {
   return obj;
 }
 
-// Serializer for a request: the login password is only included for admins.
-const loginSerializer = (req) => (doc) => withLogin(doc, req.user && req.user.role === 'admin');
+// ID and bank details of staff that only an admin may see.
+const ADMIN_ONLY_FIELDS = ['aadhar', 'pan', 'bankDetails'];
+
+// Serializer for a request: the login password and the ID and bank details are only included for admins.
+const loginSerializer = (req) => (doc) => {
+  const isAdmin = !!req.user && req.user.role === 'admin';
+  const obj = withLogin(doc, isAdmin);
+  if (!isAdmin) ADMIN_ONLY_FIELDS.forEach((field) => delete obj[field]);
+  return obj;
+};
 
 module.exports.USER_POPULATE = USER_POPULATE;
 module.exports.withLogin = withLogin;

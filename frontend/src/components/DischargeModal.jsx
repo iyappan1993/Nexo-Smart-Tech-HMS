@@ -25,6 +25,9 @@ function DischargeCheck({ check }) {
           <div>Collect these in Billing, along with the final bill.</div>
         </div>
       )}
+      {check.advanceHeld > 0 && (
+        <p className="hms-hint" style={{ marginTop: 10 }}>Advance held: <strong>₹{check.advanceHeld}</strong>. Use it on the bill in Billing, then refund what is left in Advances &amp; Refunds.</p>
+      )}
       {check.pendingResults.length > 0 && (
         <div className="alert-error" style={{ marginTop: 10 }}>Lab results still pending: {check.pendingResults.join(', ')}</div>
       )}

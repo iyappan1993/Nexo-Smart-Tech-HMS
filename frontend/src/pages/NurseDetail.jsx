@@ -129,12 +129,14 @@ export default function NurseDetail() {
               { label: 'Marital Status', value: nurse.maritalStatus },
               { label: 'Languages Spoken', value: nurse.languagesSpoken },
               { label: 'Date of Birth', value: nurse.dob ? formatDate(nurse.dob) : '' },
-              { label: 'Aadhar Number', value: nurse.aadhar },
-              { label: 'PAN Number', value: nurse.pan },
-              { label: 'Bank Account Holder', value: bank.accountHolderName },
-              { label: 'Bank Account Number', value: bank.accountNumber },
-              { label: 'IFSC Code', value: bank.ifsc },
-              { label: 'Bank Name', value: bank.bankName },
+              ...(user?.role === 'admin' ? [
+                { label: 'Aadhar Number', value: nurse.aadhar },
+                { label: 'PAN Number', value: nurse.pan },
+                { label: 'Bank Account Holder', value: bank.accountHolderName },
+                { label: 'Bank Account Number', value: bank.accountNumber },
+                { label: 'IFSC Code', value: bank.ifsc },
+                { label: 'Bank Name', value: bank.bankName }
+              ] : []),
               { label: 'Joined', value: formatDate(nurse.createdAt) }
             ]}
           />

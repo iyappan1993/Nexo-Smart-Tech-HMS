@@ -7,6 +7,8 @@ const Doctor = require('../models/Doctor');
 const Nurse = require('../models/Nurse');
 const Appointment = require('../models/Appointment');
 const Invoice = require('../models/Invoice');
+const InsuranceClaim = require('../models/InsuranceClaim');
+const PatientAdvance = require('../models/PatientAdvance');
 
 async function seed() {
   await connectDB();
@@ -17,7 +19,9 @@ async function seed() {
     Doctor.deleteMany({}),
     Nurse.deleteMany({}),
     Appointment.deleteMany({}),
-    Invoice.deleteMany({})
+    Invoice.deleteMany({}),
+    InsuranceClaim.deleteMany({}),
+    PatientAdvance.deleteMany({})
   ]);
 
   const admin = await User.create({
@@ -62,9 +66,9 @@ async function seed() {
   ]);
 
   const patients = await Patient.insertMany([
-    { patientId: 'SRH-P-0001', name: 'Arun Vel', age: 34, gender: 'Male', primaryPhone: '9944400001', heartRate: 72, address: 'Chennai', bloodGroup: 'B+' },
-    { patientId: 'SRH-P-0002', name: 'Lakshmi Narayanan', age: 58, gender: 'Female', primaryPhone: '9944400002', heartRate: 78, address: 'Coimbatore', bloodGroup: 'O+' },
-    { patientId: 'SRH-P-0003', name: 'Karthik Subramanian', age: 8, gender: 'Male', primaryPhone: '9944400003', heartRate: 90, address: 'Madurai', bloodGroup: 'A+' }
+    { patientId: 'SRH-P-0001', name: 'Arun Vel', age: 34, gender: 'Male', primaryPhone: '9944400001', heartRate: 72, bloodPressure: '120/80', address: 'Chennai', bloodGroup: 'B+' },
+    { patientId: 'SRH-P-0002', name: 'Lakshmi Narayanan', age: 58, gender: 'Female', primaryPhone: '9944400002', heartRate: 78, bloodPressure: '130/85', address: 'Coimbatore', bloodGroup: 'O+' },
+    { patientId: 'SRH-P-0003', name: 'Karthik Subramanian', age: 8, gender: 'Male', primaryPhone: '9944400003', heartRate: 90, bloodPressure: '100/70', address: 'Madurai', bloodGroup: 'A+' }
   ]);
 
   const today = new Date().toISOString().slice(0, 10);

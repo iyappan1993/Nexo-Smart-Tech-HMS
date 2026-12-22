@@ -13,8 +13,12 @@ const { notifyPatientRegistration } = require('../utils/notify');
 const { REGISTERED_BY_POPULATE, withLiveRegisteredBy } = require('../utils/registeredBy');
 
 const { cleanAllergies } = require('../utils/allergies');
+const { escapeRegex } = require('../utils/clinical');
 
 const router = express.Router();
+
+// age 0 (a baby under one year) is a real value
+const isBlank = (value) => value === undefined || value === null || value === '';
 router.use(auth);
 
 // Mobile numbers are shared by families, so they are not unique. Only the exact
@@ -43,7 +47,7 @@ router.get('/', async (req, res) => {
   let query = {};
 
   if (search) {
-    const regex = new RegExp(search, 'i');
+    const regex = new RegExp(escapeRegex(search), 'i');
     query.$or = [{ name: regex }, { primaryPhone: regex }, { secondaryPhone: regex }, { patientId: regex }];
   }
   if (gender) query.gender = gender;
@@ -235,7 +239,7 @@ router.delete('/:id/documents/:docId', async (req, res) => {
 
 router.post('/', async (req, res, next) => {
   const { name, age, dob, gender, maritalStatus, occupation, primaryPhone, secondaryPhone, email, heartRate, bloodPressure, height, weight, respRate, spo2, temperature, address, bloodGroup } = req.body;
-  if (!name || !age || !gender || !primaryPhone || !heartRate || !bloodPressure || !address) {
+  if (!name || isBlank(age) || !gender || !primaryPhone || !heartRate || !bloodPressure || !address) {
     return res.status(400).json({ message: 'name, age, gender, primary phone number, heart rate, blood pressure and address are required' });
   }
   if (secondaryPhone && secondaryPhone === primaryPhone) {
@@ -301,7 +305,7 @@ router.put('/:id', async (req, res, next) => {
   if (!patient) return res.status(404).json({ message: 'Patient not found' });
 
   const { patientId, id, ...updates } = req.body;
-  if (!updates.name || !updates.age || !updates.gender || !updates.primaryPhone || !updates.heartRate || !updates.bloodPressure || !updates.address) {
+  if (!updates.name || isBlank(updates.age) || !updates.gender || !updates.primaryPhone || !updates.heartRate || !updates.bloodPressure || !updates.address) {
     return res.status(400).json({ message: 'name, age, gender, primary phone number, heart rate, blood pressure and address are required' });
   }
   if (updates.secondaryPhone && updates.secondaryPhone === updates.primaryPhone) {
