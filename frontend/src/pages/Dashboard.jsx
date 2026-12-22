@@ -15,6 +15,12 @@ const PulseIcon = () => (
 const BedIcon = () => (
   <svg {...svgProps}><path d="M3 7v11M3 14h18v4M21 14v-2a3 3 0 0 0-3-3h-7v5" /><circle cx="7" cy="11" r="1.5" /></svg>
 );
+const SirenIcon = () => (
+  <svg {...svgProps}><path d="M7 18v-6a5 5 0 0 1 10 0v6" /><path d="M5 21h14M12 3V2M4.5 6.5 3.8 5.8M19.5 6.5l.7-.7" /></svg>
+);
+const DropIcon = () => (
+  <svg {...svgProps}><path d="M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11z" /></svg>
+);
 const CalendarIcon = () => (
   <svg {...svgProps}><rect x="4" y="5" width="16" height="16" rx="2" /><path d="M8 3v4M16 3v4M4 10h16" /></svg>
 );
@@ -111,10 +117,15 @@ export default function Dashboard() {
   const { user } = useAuth();
   const [stats, setStats] = useState(null);
   const [visitStats, setVisitStats] = useState({});
+  const [units, setUnits] = useState({});
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     api.get('/visits/summary').then((res) => setVisitStats(res.data)).catch(() => {});
+    // Specialty units: each one is optional, so a failure just leaves its card at 0.
+    api.get('/emergency/summary').then((res) => setUnits((u) => ({ ...u, emergency: res.data }))).catch(() => {});
+    api.get('/icu/patients').then((res) => setUnits((u) => ({ ...u, icu: res.data.summary }))).catch(() => {});
+    api.get('/dialysis/summary').then((res) => setUnits((u) => ({ ...u, dialysis: res.data }))).catch(() => {});
     api.get('/dashboard/stats')
       .then((res) => setStats(res.data))
       .catch(() => {})
@@ -130,10 +141,16 @@ export default function Dashboard() {
   const firstName = hasTitle ? `${nameParts[0]} ${nameParts[1]}` : nameParts[0] || '';
 
   const glance = [
-    { label: "Today's OPD", value: visitStats.opdToday ?? 0, icon: <PulseIcon />, color: '#0f766e', bg: '#e1f2ef' },
-    { label: 'IPD admitted', value: visitStats.ipdAdmitted ?? 0, icon: <BedIcon />, color: '#1e3a6e', bg: '#e8ecf6' },
-    { label: "Today's appointments", value: stats.todaysAppointments ?? 0, icon: <CalendarIcon />, color: '#c2780f', bg: '#fdf0de' },
-    { label: 'Upcoming appointments', value: stats.upcomingAppointmentsCount ?? 0, icon: <ClockIcon />, color: '#5f6b7a', bg: '#eceff3' }
+    { label: "Today's OPD", value: visitStats.opdToday ?? 0, to: '/opd', icon: <PulseIcon />, color: '#0f766e', bg: '#e1f2ef' },
+    { label: 'IPD admitted', value: visitStats.ipdAdmitted ?? 0, to: '/ipd', icon: <BedIcon />, color: '#1e3a6e', bg: '#e8ecf6' },
+    { label: "Today's appointments", value: stats.todaysAppointments ?? 0, to: '/appointments', icon: <CalendarIcon />, color: '#c2780f', bg: '#fdf0de' },
+    { label: 'Upcoming appointments', value: stats.upcomingAppointmentsCount ?? 0, to: '/appointments', icon: <ClockIcon />, color: '#5f6b7a', bg: '#eceff3' }
+  ];
+
+  const specialty = [
+    { label: 'Emergency - open cases', value: units.emergency?.open ?? 0, note: units.emergency?.critical ? `${units.emergency.critical} critical` : '', to: '/emergency', icon: <SirenIcon />, color: '#dc2626', bg: '#fee2e2' },
+    { label: 'ICU patients', value: units.icu?.occupied ?? 0, note: units.icu?.critical ? `${units.icu.critical} need attention` : '', to: '/icu', icon: <PulseIcon />, color: '#0891b2', bg: '#cffafe' },
+    { label: 'Dialysis in progress', value: units.dialysis?.inProgress ?? 0, note: `${units.dialysis?.scheduledToday ?? 0} scheduled today`, to: '/dialysis', icon: <DropIcon />, color: '#2563eb', bg: '#dbeafe' }
   ];
 
   const totals = [
@@ -179,12 +196,26 @@ export default function Dashboard() {
       <h3 className="dx-section">Today at a glance</h3>
       <div className="dx-hero-grid">
         {glance.map((g) => (
-          <div className="dx-hero-card" key={g.label}>
+          <div className="dx-hero-card dx-hero-link" key={g.label} role="link" tabIndex={0} onClick={() => navigate(g.to)} onKeyDown={(e) => e.key === 'Enter' && navigate(g.to)}>
             <div className="dx-hero-label">
               <span className="dx-hero-icon" style={{ background: g.bg, color: g.color }}>{g.icon}</span>
               <span>{g.label}</span>
             </div>
             <div className="dx-hero-value">{g.value}</div>
+          </div>
+        ))}
+      </div>
+
+      <h3 className="dx-section">Specialty units</h3>
+      <div className="dx-hero-grid dx-hero-grid-3">
+        {specialty.map((g) => (
+          <div className="dx-hero-card dx-hero-link" key={g.label} role="link" tabIndex={0} onClick={() => navigate(g.to)} onKeyDown={(e) => e.key === 'Enter' && navigate(g.to)}>
+            <div className="dx-hero-label">
+              <span className="dx-hero-icon" style={{ background: g.bg, color: g.color }}>{g.icon}</span>
+              <span>{g.label}</span>
+            </div>
+            <div className="dx-hero-value">{g.value}</div>
+            {g.note && <div className="dx-hero-note">{g.note}</div>}
           </div>
         ))}
       </div>

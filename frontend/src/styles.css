@@ -299,6 +299,10 @@ body {
 .dx-hero-icon { width: 40px; height: 40px; border-radius: 12px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
 .dx-hero-value { font-size: 30px; font-weight: 700; color: #0f2e2c; line-height: 1.1; margin-top: 12px; }
 
+.dx-hero-grid-3 { grid-template-columns: repeat(3, 1fr); }
+.dx-hero-link { cursor: pointer; transition: transform .15s, box-shadow .15s; }
+.dx-hero-link:hover { transform: translateY(-1px); box-shadow: 0 6px 14px rgba(13,59,58,0.1); }
+.dx-hero-note { margin-top: 6px; font-size: 13px; color: #4b5f5d; }
 .dx-directory { margin-bottom: 28px; }
 .dx-totals { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
 .dx-total-card { display: flex; align-items: center; gap: 14px; }
@@ -367,6 +371,10 @@ body {
 }
 @media (max-width: 420px) {
   .dx-hero-grid, .dx-totals { grid-template-columns: 1fr; }
+}
+
+@media (max-width: 700px) {
+  .dx-hero-grid-3 { grid-template-columns: 1fr; }
 }
 
 /* Table */
